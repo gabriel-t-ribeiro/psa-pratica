@@ -2,17 +2,26 @@ import cv2
 import torch
 import time
 import os
+import glob
 import math
+import subprocess
+import sys
 import collections
+from datetime import datetime
+from pathlib import Path
 from ultralytics import YOLO
 import numpy as np
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
 # MQTT
 import json
 import paho.mqtt.client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
-from queue import Queue
-import pyttsx3 # responsible for the text2speech
+from queue import Empty, Queue
+
+try:
+    import pyttsx3  # responsible for the text2speech
+except ImportError:
+    pyttsx3 = None
 
 
 # Face recognition
@@ -39,7 +48,8 @@ class PersonTracker:
                  input_source="camera",       # camera or mqtt
                  use_mqtt_out=False,        # True to publish vectors
                  mqtt_broker="localhost",
-                 auto_enroll=False        # For Enrolling code section activation
+                 auto_enroll=False,        # For Enrolling code section activation
+                 face_detect_interval=5    # run the face detector once every N frames
                  ):
         self.conf_threshold = conf_threshold
         # Threshold used to classify detections as Accepted/Rejected in logs.
@@ -57,9 +67,21 @@ class PersonTracker:
         # This prevents per-frame printing from becoming a bottleneck.
         self.performance_log_interval = 2.0 # second interval in between prints
         self._last_perf_print_time = 0.0
+        # Full loop period (includes the consumer's imshow/waitKey/CSV work),
+        # smoothed with an exponential moving average.
+        self._last_loop_start = None
+        self._loop_period_ema = None
 
         # variables for face detection
+        # The face detector runs on person crops once every `face_detect_interval`
+        # frames; cached boxes are redrawn in between. The default (5) matches the
+        # original behaviour of the `> 3` counter check.
+        self.face_detect_interval = max(1, int(face_detect_interval))
         self._frame_face_skip = 0 # to store frames passed to avoid computing face model every frame
+
+        # Track ID the movement vector follows. It stays locked while that ID is
+        # visible, so the camera does not jump between people frame to frame.
+        self._target_id = None
         # Cache for face bounding boxes and confidence scores.
         # Always normalized to 5-tuples: (fx1, fy1, fx2, fy2, conf_val)
         # where conf_val can be None if not available.
@@ -203,21 +225,39 @@ class PersonTracker:
             status = "Accepted" if conf >= self.accept_threshold else "Rejected"
 
             csv_writer.writerow([
-                time.strftime("%H:%M:%S"),
+                datetime.now().isoformat(timespec="milliseconds"),
                 track_id,
                 f"{conf:.2f}",
                 status
             ])
 
     def _display_performance(self, start_time):
-        """Calculates and periodically prints FPS and frame processing time."""
-        elapsed_time = time.time() - start_time
-        fps = 1 / elapsed_time if elapsed_time > 0 else 0
+        """Periodically prints the real loop FPS and the per-frame processing time.
+
+        ``start_time`` is taken at the top of each loop iteration. The time
+        between two consecutive loop starts includes the consumer's work
+        (``cv2.imshow``, ``waitKey``, CSV logging), so it gives the FPS the user
+        actually sees; ``processing`` is only this generator's own work.
+        """
+        now = time.time()
+        processing_time = now - start_time
+
+        if self._last_loop_start is not None:
+            period = start_time - self._last_loop_start
+            if period > 0:
+                if self._loop_period_ema is None:
+                    self._loop_period_ema = period
+                else:
+                    self._loop_period_ema = 0.9 * self._loop_period_ema + 0.1 * period
+        self._last_loop_start = start_time
 
         # Throttle performance printing to avoid per-frame stdout overhead.
-        now = time.time()
         if now - self._last_perf_print_time >= self.performance_log_interval:
-            print(f"FPS: {fps:.2f} | Time per frame: {elapsed_time:.3f}s")
+            if self._loop_period_ema:
+                loop_fps = 1.0 / self._loop_period_ema
+                print(f"FPS: {loop_fps:.2f} (full loop, EMA) | Processing: {processing_time * 1000:.1f} ms/frame")
+            else:
+                print(f"Processing: {processing_time * 1000:.1f} ms/frame")
             self._last_perf_print_time = now
 
     def validate(self, data_config="data.yaml"):
@@ -254,29 +294,63 @@ class PersonTracker:
     def cleanup(self):
         """Releases resources properly."""
         self._stop_event.set() # to stop background thread
-        if hasattr(self, "_face_recognition_thread") and self._face_recognition_thread.is_alive():
-            self._face_recognition_thread.join(timeout=1.0)
+        # The thread is None when DeepFace is not installed.
+        thread = getattr(self, "_face_recognition_thread", None)
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=1.0)
         if self.cap:
             self.cap.release()
+        client = getattr(self, "client", None)
+        if client is not None:
+            try:
+                client.loop_stop()
+                client.disconnect()
+            except Exception as e:
+                print(f"[MQTT] Error while disconnecting: {e}")
         cv2.destroyAllWindows()
         print("Resources released.")
 
     @staticmethod
-    def _get_movement_vector(frame, boxes):
+    def _pick_target(track_ids: Sequence[Optional[int]], confidences: Sequence[float],
+                     current_id: Optional[int]) -> Tuple[int, Optional[int]]:
+        """Chooses which detection the camera should follow.
+
+        Keeps following ``current_id`` while it is still visible; otherwise
+        locks onto the most confident detection. Returns ``(index, track_id)``.
         """
-        Calculates the [magnitude, angle] vector for the person with the first ID
+        if current_id is not None and current_id in track_ids:
+            return track_ids.index(current_id), current_id
+        index = int(np.argmax(np.asarray(confidences, dtype=float)))
+        return index, track_ids[index]
+
+    def _select_target_index(self, boxes) -> int:
+        """Index of the box to follow in ``boxes`` (sticky by track ID)."""
+        track_ids = [int(i) for i in boxes.id] if boxes.id is not None else [None] * len(boxes)
+        confidences = [float(c) for c in boxes.conf]
+        index, self._target_id = self._pick_target(track_ids, confidences, self._target_id)
+        return index
+
+    @staticmethod
+    def _get_movement_vector(frame, boxes, index=0):
+        """
+        Calculates the [magnitude, angle] vector from the frame centre to the
+        aim point of the person at position ``index`` in ``boxes``.
+
+        The aim point is 30% of the box height below its top edge (head/chest).
+        Magnitude is normalised by the half-diagonal (0 at the centre, 1 at a
+        corner); the angle is in degrees, 0 = right, 90 = down, -90 = up.
         """
         if boxes is None or len(boxes) == 0:
             return None
 
         # 1. Center of Frame
-        h, w, _ = frame.shape
+        h, w = frame.shape[:2]
         c_x, c_y = w / 2, h / 2
 
 
-        # Target the first person in the list (tracked ID)
-        # Target top 30% of first person box
-        c_obj_x, c_obj_y, box_w, box_h = tuple(float(v) for v in boxes[0].xywh[0])
+        # Target the selected person (tracked ID)
+        # Target top 30% of the person box
+        c_obj_x, c_obj_y, box_w, box_h = tuple(float(v) for v in boxes.xywh[index])
 
         obj_x = c_obj_x
         # center Y - 50% height + 30% height = center Y - 20% height
@@ -521,14 +595,19 @@ class PersonTracker:
                 if getattr(self, 'trigger_enroll', False):
                     print("\n[SYSTEM] Unknown detected. Launching enroll.py...")
 
-                    import subprocess
-                    import sys
-                    subprocess.run([sys.executable, "enroll.py"])
+                    # Resolve enroll.py next to this file so auto-enroll works
+                    # from any working directory.
+                    enroll_script = Path(__file__).resolve().parent / "enroll.py"
+                    subprocess.run([sys.executable, str(enroll_script)], cwd=str(enroll_script.parent))
 
-                    # Delete DeepFace cache so it finds new photos
-                    pkl_path = os.path.join(self.face_db_path, "representations_sface.pkl")
-                    if os.path.exists(pkl_path):
+                    # Delete the DeepFace embedding cache so it rebuilds with the new
+                    # photos. Recent DeepFace versions name it
+                    # "ds_model_sface_*.pkl"; older ones used "representations_sface.pkl".
+                    stale_caches = glob.glob(os.path.join(self.face_db_path, "ds_model_sface*.pkl"))
+                    stale_caches += glob.glob(os.path.join(self.face_db_path, "representations_sface.pkl"))
+                    for pkl_path in stale_caches:
                         os.remove(pkl_path)
+                    if stale_caches:
                         print("[SYSTEM] Deleted DeepFace cache.")
 
                     self.trigger_enroll = False
@@ -548,7 +627,9 @@ class PersonTracker:
                         if self.frame_queue is None:
                             raise RuntimeError("MQTT frame_queue not initialized. Check input_source configuration.")
                         frame = self.frame_queue.get(timeout=5)
-                    except:
+                    except Empty:
+                        # No frame within 5 s; keep waiting. (A bare `except:`
+                        # here used to swallow Ctrl+C as well.)
                         continue
                     if frame is None:
                         continue
@@ -565,12 +646,14 @@ class PersonTracker:
 
                 vector = None
                 boxes = None
+                target_index = 0
 
                 # 1. assign boxes first
                 if person_results[0].boxes is not None and len(person_results[0].boxes) > 0:
                     boxes = person_results[0].boxes
                     self._person_stack.append(boxes)  # LIFO push for persons
-                    vector = self._get_movement_vector(frame, boxes)
+                    target_index = self._select_target_index(boxes)
+                    vector = self._get_movement_vector(frame, boxes, target_index)
 
                 # --- CLEANUP CODE for IDs ---
                 # When a ID leaves frame we need to remove it from the database
@@ -634,7 +717,9 @@ class PersonTracker:
 
                 # ========== face recognition logic
                 with self._known_names_lock:
-                    recognized_name = next(iter(self.known_names.values()), None)
+                    recognized_name = next(
+                        (n for n in self.known_names.values() if n != "Enrolling..."), None
+                    )
 
                 if recognized_name:
                     # Display one recognized name on the video feed.
@@ -647,7 +732,7 @@ class PersonTracker:
                                 self._debug_info_thickness)
 
 
-                if self._frame_face_skip > 3:
+                if self._frame_face_skip >= self.face_detect_interval - 1:
                     # 3. now boxes is set — process faces on person crops
                     if boxes is not None:
                         annotated_frame, face_crops, self._last_face_boxes = self._process_faces(frame, boxes, annotated_frame)
@@ -706,7 +791,7 @@ class PersonTracker:
                     h, w, _ = frame.shape
 
                     # Calculate same top 30% point for drawing
-                    c_obj_x, c_obj_y, box_w, box_h = boxes[0].xywh[0]
+                    c_obj_x, c_obj_y, box_w, box_h = boxes.xywh[target_index]
                     obj_x = int(c_obj_x)
                     obj_y = int(c_obj_y - (box_h * 0.2))
 

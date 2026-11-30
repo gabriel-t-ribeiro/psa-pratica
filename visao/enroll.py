@@ -12,7 +12,10 @@ def calculate_mse(imageA, imageB):
     imgA = cv2.resize(imageA, (100, 100))
     imgB = cv2.resize(imageB, (100, 100))
 
-    # Quadratic difference (Mean Squared Error)
+    # Quadratic difference. Note: the squared error is summed over the 3 colour
+    # channels but divided only by the pixel count, so this equals 3x the
+    # per-channel MSE (units: intensity^2, range 0..3*255^2). The threshold
+    # above was tuned empirically on this definition, so it is kept as is.
     err = np.sum((imgA.astype("float") - imgB.astype("float")) ** 2)
     err /= float(imgA.shape[0] * imgA.shape[1])
     return err

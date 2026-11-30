@@ -1,5 +1,4 @@
-# Ground Path
-# Caminho base (podes usar o caminho completo se preferires)
+# Dataset root (an absolute path also works)
 # Root folder of your dataset. Update this path or create the example structure:
 #   ./data_sample/
 #       images/

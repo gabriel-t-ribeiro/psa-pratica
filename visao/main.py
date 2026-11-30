@@ -1,6 +1,5 @@
 import csv
 import cv2
-from pathlib import Path
 
 try:
     # Prefer relative import when used as a package
@@ -10,9 +9,12 @@ except ImportError:
     from person_tracker import PersonTracker
 
 
+# Set to True to print the movement vector sent to the pan-tilt unit.
+PRINT_VECTORS = False
+
+
 def main():
     # 1. Initialize System
-    data_config_path = Path(__file__).resolve().parent / "data.yaml"
     surveillance_system = PersonTracker(conf_threshold=0.5, auto_enroll=False)
 
     print("\n--- Surveillance System Active ---")
@@ -38,13 +40,12 @@ def main():
                 if boxes is not None:
                     surveillance_system.log_detections(writer, boxes)
 
-                if False:
-                    if vector:
-                        magnitude, angle = vector
-                        # Your camera movement logic goes here
-                        # Example: print only if the movement is significant
-                        if magnitude > 0.05:
-                            print(f"[ACTION] Tracking: Dist={magnitude:.3f}, Angle={angle:.1f}°")
+                if PRINT_VECTORS and vector:
+                    magnitude, angle = vector
+                    # Your camera movement logic goes here
+                    # Example: print only if the movement is significant
+                    if magnitude > 0.05:
+                        print(f"[ACTION] Tracking: Dist={magnitude:.3f}, Angle={angle:.1f}°")
 
                 # Show the result visually
                 cv2.imshow("Tracking View", frame)

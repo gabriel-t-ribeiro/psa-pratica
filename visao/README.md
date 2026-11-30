@@ -1,253 +1,124 @@
-# visao – Deteção de Pessoas em Tempo Real
+# `visao`: real-time person tracking and recognition
 
-Este módulo usa [YOLOv8](https://github.com/ultralytics/ultralytics) com OpenCV para detetar e rastrear pessoas através da câmara do computador.
+The vision module of the project (Gabriel Ribeiro). It detects and tracks people with [YOLOv8](https://github.com/ultralytics/ultralytics), detects faces inside each person box, recognises known faces with [DeepFace](https://github.com/serengil/deepface) (SFace) in a background thread, announces them with text-to-speech, and outputs a movement vector for a pan-tilt camera. Frames can come from a local webcam or over MQTT, and vectors can be published over MQTT.
 
-## Dependências
+## Install
 
-Instala as dependências com pip:
-
-```bash
-pip install opencv-python ultralytics torch
-```
-
-> **Nota:** Em Macs com Apple Silicon (M1/M2/M3) o PyTorch utilizará automaticamente o backend MPS. Em sistemas com GPU NVIDIA será usado CUDA. Nos restantes será usado CPU.
-
-## Modelo
-
-O script utiliza o modelo `yolov8n.pt` (YOLOv8 Nano). Se o ficheiro não existir na pasta `visao/`, o Ultralytics faz o download automático na primeira execução.
-
-## Permissões de câmara
-
-O script acede à câmara do dispositivo (índice `0`). Em **macOS**, pode ser necessário conceder permissão à aplicação de terminal em:
-
-> **macOS Ventura (13) ou superior:** Definições do Sistema → Privacidade e Segurança → Câmara  
-> **macOS Monterey (12) ou inferior:** Preferências do Sistema → Privacidade e Segurança → Câmara
-
-Em **Linux**, certifica-te de que o teu utilizador pertence ao grupo `video`:
+From the repository root:
 
 ```bash
-sudo usermod -aG video $USER
+pip install -r requirements.txt
 ```
 
-## Como executar
+PyTorch picks the best backend automatically: Apple MPS (M-series), NVIDIA CUDA, otherwise CPU. DeepFace is optional; without it the tracker runs and prints that face recognition is disabled.
 
-A partir da raiz do repositório:
+**Camera permission.** The webcam is opened at index `0`. On macOS, allow your terminal in *System Settings → Privacy & Security → Camera*. On Linux, add your user to the `video` group (`sudo usermod -aG video $USER`).
+
+## Run
 
 ```bash
-cd visao
-python main.py
+cd visao && python main.py
 ```
 
-Prima **`q`** na janela de visualização (com a janela em foco) para terminar o programa.
+1. A `PersonTracker` is created with `conf_threshold=0.5` (detections are tracked from 0.25 and logged as *Accepted* from 0.5).
+2. Each frame is tracked; the annotated view opens in a window called **Tracking View**.
+3. Every detection is appended to `surveillance_data.csv`.
+4. Press **`q`** in the window or **Ctrl+C** in the terminal to stop; resources are released either way.
 
----
+Set `PRINT_VECTORS = True` in `main.py` to print the movement vector whenever its magnitude exceeds 0.05.
 
-## How to Use the Code
-
-This section explains how to use the `PersonTracker` class directly in your own Python scripts, and covers every configuration option and output format.
-
-### Running the ready-made script
-
-The simplest way to start the system is to run `main.py`:
+### Add a known face
 
 ```bash
-cd visao
-python main.py
+cd visao && python enroll.py
 ```
 
-What happens when you run it:
+Type a name, look at the camera and press **`s`** three times while turning your head (front, left, right); **`q`** quits early. A new photo is accepted only if it differs enough from the previous ones (squared-difference threshold in `enroll.py`). Crops are saved as `known_faces/<name>_<n>.jpg`, and the recogniser picks them up automatically. With `auto_enroll=True`, the tracker launches this script by itself when it sees an unknown face.
 
-1. A `PersonTracker` is created with a confidence threshold of `0.5`.
-2. The webcam (index `0`) is opened.
-3. Each frame is processed by YOLOv8; detected persons are annotated and displayed in a window called **"Tracking View"**.
-4. Detection data is written line-by-line to `surveillance_data.csv` in the current directory.
-5. A movement vector (distance + angle from the frame centre to the first tracked person) is printed whenever its magnitude exceeds `0.05`.
-6. The system shuts down cleanly on **`q`** or **`Ctrl+C`**.
-
----
-
-### Using `PersonTracker` in your own script
-
-Import and instantiate the class, then consume its generator:
+## Use `PersonTracker` in your own code
 
 ```python
 import csv
 import cv2
-from visao.person_tracker import PersonTracker   # adjust import path as needed
+from person_tracker import PersonTracker   # run from visao/, or add it to sys.path
 
-# Create a tracker (see "Configuration" below for parameter details)
 tracker = PersonTracker(conf_threshold=0.5)
 
 with open("my_log.csv", "w", newline="") as f:
     writer = csv.writer(f)
     writer.writerow(["Timestamp", "ID", "Confidence", "Status"])
-
     for vector, frame, boxes in tracker.run():
-
-        # --- Act on the movement vector ---
         if vector is not None:
-            magnitude, angle = vector
-            if magnitude > 0.1:
-                print(f"Person is {magnitude:.2f} away at {angle:.1f}°")
-
-        # --- Log detections to CSV ---
+            magnitude, angle = vector          # send these to the actuator
         if boxes is not None:
             tracker.log_detections(writer, boxes)
-
-        # --- Display the annotated frame ---
         cv2.imshow("My View", frame)
-        if cv2.waitKey(1) & 0xFF == ord('q'):
+        if cv2.waitKey(1) & 0xFF == ord("q"):
             break
 ```
 
----
+`run()` is a generator; leaving the loop (or an exception) calls `cleanup()` automatically.
 
-### Configuration
+### Constructor parameters
 
-`PersonTracker.__init__` accepts the following keyword arguments:
+| Parameter | Default | Description |
+|---|---|---|
+| `model_path` | `"yolov8n.pt"` | Person detector weights. Relative paths are resolved next to `person_tracker.py`. |
+| `face_model_path` | `"yolov8n-face.pt"` | Face detector weights. |
+| `conf_threshold` | `0.3` | Detection confidence; also the default `accept_threshold`. |
+| `accept_threshold` | `None` | Confidence from which a detection is logged as *Accepted*. Tracking itself uses `accept_threshold / 2`, so borderline detections appear in the log as *Rejected* instead of disappearing. |
+| `face_queue_size` | `10` | Capacity of the LIFO stack of face crops waiting for recognition (newest first). |
+| `face_detect_interval` | `5` | Run the face detector once every N frames; cached boxes are redrawn in between. |
+| `input_source` | `"camera"` | `"camera"` (webcam 0) or `"mqtt"` (JPEG frames on topic `Camera`). |
+| `use_mqtt_out` | `False` | Publish the vector as JSON on topic `Movement`. |
+| `mqtt_broker` | `"localhost"` | Broker host (port 1883). |
+| `auto_enroll` | `False` | Launch `enroll.py` automatically for unknown faces. |
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `model_path` | `str` | `"yolov8n.pt"` | Path to the YOLO model weights file. A relative path is resolved relative to `person_tracker.py`. |
-| `conf_threshold` | `float` | `0.3` | Minimum confidence for a detection to be yielded by the generator. Also used as `accept_threshold` when the latter is not set. |
-| `accept_threshold` | `float \| None` | `None` | Confidence above which a detection is labeled **"Accepted"** in the CSV log. Defaults to `conf_threshold`. |
+### Outputs
 
-**Example — stricter acceptance, looser detection:**
+**Movement vector**: `None` when nobody is visible, otherwise `[magnitude, angle]`:
 
-```python
-# Detections with confidence >= 0.25 appear in the stream,
-# but only those >= 0.6 are labeled "Accepted" in the CSV.
-tracker = PersonTracker(conf_threshold=0.25, accept_threshold=0.6)
-```
+| Field | Range | Meaning |
+|---|---|---|
+| `magnitude` | 0 – 1 | Distance from the frame centre to the aim point, divided by the half-diagonal (0 = centred, 1 = corner). |
+| `angle` | −180° – 180° | Direction from the centre: 0° = right, 90° = down, −90° = up, ±180° = left. |
 
-> **Internal note:** The tracker asks YOLO to use a confidence of `accept_threshold / 2` so that borderline detections are visible in the log as "Rejected" rather than being silently discarded.
+The aim point is 30 % of the box height below its top edge (head/chest). The tracker follows one **target track ID** and keeps it while it is visible; when it disappears it switches to the most confident person. Over MQTT the vector is sent as `{"magnitude": 0.376, "angle": 3.81}`.
 
----
+**Annotated frame**: BGR image with person boxes and IDs, red face boxes, recognised names, the vector line and its values.
 
-### Understanding the outputs
+**Boxes**: the Ultralytics [`Boxes`](https://docs.ultralytics.com/reference/engine/results/#ultralytics.engine.results.Boxes) object (`.xywh`, `.conf`, `.id`), or `None`.
 
-#### 1. Movement vector — `vector`
-
-The generator yields a `vector` value for each frame. It is either `None` (no person detected) or a two-element list `[magnitude, angle]`:
-
-| Field | Type | Range | Meaning |
-|-------|------|-------|---------|
-| `magnitude` | `float` | `0.0 – 1.0` | Normalised distance of the first tracked person from the frame centre. `0.0` = at the centre; `1.0` = at a corner. |
-| `angle` | `float` | `-180 – 180°` | Direction from the frame centre to the person. `0°` = right; `90°` = down; `-90°` = up; `±180°` = left. |
-
-#### 2. Annotated frame — `frame`
-
-A NumPy array (BGR) with YOLO bounding boxes, tracking IDs, and — when a person is detected — a green line from the frame centre to the first tracked person and a text overlay showing the vector values.
-
-#### 3. Detection boxes — `boxes`
-
-An [Ultralytics `Boxes`](https://docs.ultralytics.com/reference/engine/results/#ultralytics.engine.results.Boxes) object (or `None` when no person is detected). Each element exposes:
-- `.conf` — confidence score tensor
-- `.id` — tracking ID tensor (or `None` if tracking failed)
-- `.xywh` — bounding-box tensor in `[x_centre, y_centre, width, height]` format
-
-#### 4. CSV log — `surveillance_data.csv`
-
-Each row written by `log_detections` has four columns:
+**CSV log** (`log_detections`):
 
 | Column | Example | Description |
-|--------|---------|-------------|
-| `Timestamp` | `14:32:07` | Wall-clock time of detection (`HH:MM:SS`) |
-| `ID` | `3` | YOLO tracking ID (`"N/A"` if unavailable) |
-| `Confidence` | `0.87` | Raw model confidence (two decimal places) |
-| `Status` | `Accepted` | `"Accepted"` if confidence ≥ `accept_threshold`, otherwise `"Rejected"` |
+|---|---|---|
+| `Timestamp` | `2026-06-15T18:46:29.512` | Local time, ISO 8601 with milliseconds |
+| `ID` | `3` | Track ID (`N/A` when the tracker has not assigned one yet) |
+| `Confidence` | `0.87` | Detector confidence |
+| `Status` | `Accepted` | `Accepted` if confidence ≥ `accept_threshold`, else `Rejected` |
 
----
+### Methods
 
-### Running model validation
+| Method | Description |
+|---|---|
+| `run()` | Generator of `(vector, frame, boxes)` until the source closes. |
+| `log_detections(csv_writer, boxes)` | One CSV row per detected person. |
+| `validate(data_config="data.yaml")` | YOLO validation; prints mAP50 and recall. Use a dataset whose class 0 is `person` (see the note in the main README about the June class-map bug). |
+| `cleanup()` | Stops the recognition thread, releases the camera, disconnects MQTT and closes windows. |
 
-You can validate the model against a labeled dataset defined in `data.yaml`:
+## MQTT mode (simulation or remote camera)
+
+Start a broker (for example [Mosquitto](https://mosquitto.org/download/)), then:
 
 ```python
-tracker = PersonTracker()
-tracker.validate()          # uses visao/data.yaml by default
-# or provide a custom path:
-tracker.validate(data_config="/path/to/my_dataset.yaml")
+tracker = PersonTracker(conf_threshold=0.5, input_source="mqtt", use_mqtt_out=True)
 ```
 
-This prints **mAP50** and **Recall** metrics to the console.
+Frames are read from topic `Camera` (JPEG bytes; only the newest frame is kept) and vectors are published on `Movement`. This is how the Webots world in [`../simulation/`](../simulation/) and the physical pan-tilt unit connect to the same code.
 
----
+## Future work (from the original roadmap)
 
-### Method reference
-
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `run` | `() → Generator` | Yields `(vector, frame, boxes)` for every camera frame until the camera closes or `cleanup()` is called. |
-| `log_detections` | `(csv_writer, boxes) → None` | Writes one CSV row per detected person to the given `csv.writer`. |
-| `validate` | `(data_config="data.yaml") → None` | Runs YOLO validation and prints mAP50 / Recall. |
-| `cleanup` | `() → None` | Releases the camera and destroys all OpenCV windows. Called automatically when the generator exits. |
-
----
-
-# Road Map for Human recognition
-
-This roadmap is designed to take you from a basic detection script to a professional-grade 3D vigilance system. We will leverage your existing "Memory Class" logic to track people across time and space.
-
----
-
-## Phase 1: The "Eyes" (2D Detection)
-**Goal:** Detect people and faces in a video stream.
-
-* **Setup:** Install `ultralytics` (for YOLOv8n) and `opencv-python`.
-* **Implementation:** * Run YOLOv8n on the RGB stream to find "person" classes.
-    * **Pro Tip:** Use a second, smaller YOLOv8n-face model or a crop-based approach to get the bounding box of the face *inside* the person box. This saves processing power.
-* **Output:** Bounding boxes $(x, y, w, h)$.
-
-## Phase 2: The "Identity" (2D Recognition)
-**Goal:** Turn a face image into a name.
-
-* **Library:** Use **DeepFace** or **InsightFace**.
-* **Database Setup:** Create a folder structure: `./db/person_name/photo1.jpg`.
-* **Registration Script:** Create a simple script that captures 3-5 images of a person (Front, Left, Right) to create a robust "Multi-view" embedding.
-* **Integration:**
-    * Crop the face from the YOLO box.
-    * Pass the crop to `DeepFace.find()`.
-    * If a match is found, assign the name; otherwise, label as "Unknown".
-
-## Phase 3: The "Memory" (State Tracking)
-**Goal:** Use your `StateRecord` logic to keep track of who is who.
-
-* **Class Update:** Your class should now store `PersonRecord`.
-* **Logic:** If the system sees "User_A" at $T=1s$ and then at $T=2s$, it shouldn't just "recognize" them again; it should update their existing record.
-* **Fields to add to your `StateRecord`:**
-    * `person_id` (Name or Unique ID).
-    * `last_seen_timestamp`.
-    * `confidence_score`.
-    * `is_spoof` (Boolean for Phase 4).
-
-## Phase 4: The "3D Shield" (Depth Integration)
-**Goal:** Use the Intel RealSense/LiDAR to prevent spoofing and clean data.
-
-* **Alignment:** Use `rs.align` in the RealSense SDK to map Depth pixels to RGB pixels.
-* **Liveness Check:** * Look at the depth values within the face bounding box.
-    * Calculate the standard deviation of depth. A flat photo has near-zero variance; a human face has high variance (nose vs. ears).
-* **Background Masking:** * Set a `clipping_distance` (e.g., 2 meters). 
-    * Any pixel with a depth value $> 2m$ is turned to black before being sent to the recognition model. This removes background "noise" people.
-
-
-
-## Phase 5: Testing and Optimization (The "Bag" Strategy)
-**Goal:** Refine the system without needing the hardware plugged in 24/7.
-
-* **Record Data:** Use the RealSense Viewer to record `.bag` files of different scenarios (someone wearing a mask, someone holding a photo, multiple people).
-* **Development:** Use the `rs.config().enable_device_from_file()` method to run your code against these recordings. 
-* **Refinement:** Adjust your "Optimal Driving" logic (from your previous class) to instead calculate "Optimal Vigilance"—for example, only trigger recognition when a person is within a certain distance or moving toward a restricted area.
-
----
-
-### Summary of the System Flow
-1.  **Input:** RealSense RGB + Depth frames (Aligned).
-2.  **Detection:** YOLOv8n finds the person.
-3.  **Depth Filter:** Is the object 3D? (Anti-spoofing).
-4.  **Crop:** Extract the face, masked by depth.
-5.  **Recognition:** Compare embedding against your `./db`.
-6.  **Memory:** Update the `StateRecord` in your history list.
-7.  **Export:** Occasionally run `export_to_csv()` to see a log of who entered the room and when.
-
-**Would you like the specific code to "align" the RealSense depth and color frames to get you started on Phase 4?**
+- **Identity across fragments.** Key recognition on appearance (ReID or face embeddings) instead of the tracker ID, which fragments under occlusion.
+- **Depth.** Align an Intel RealSense depth stream to reject flat spoofs (a photo has almost no depth variance across the face) and mask the background beyond a clipping distance.
+- **Offline testing.** Record RealSense `.bag` files of hard scenarios (masks, photos, crowds) and replay them during development.
