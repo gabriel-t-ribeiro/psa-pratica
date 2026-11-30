@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Powered Surveillance Camera · PSA 2026</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Crect x='7' y='6' width='12' height='20' rx='2' fill='none' stroke='%2356B4E9' stroke-width='2.4'/%3E%3Ccircle cx='13' cy='11' r='2.2' fill='%23E69F00'/%3E%3Cpath d='M16 16 L26 21' stroke='%23D55E00' stroke-width='2.4'/%3E%3C/svg%3E">
+<meta name="description" content="YOLOv8 person tracking, face recognition, MQTT, a Webots simulation and pan-tilt actuation: an engineering showcase with reproducible results.">
+<script>
+  // Set the theme before first paint (saved choice, else the OS preference).
+  (function () {
+    var saved = null;
+    try { saved = localStorage.getItem("psa-theme"); } catch (e) {}
+    var q = /[?&]theme=(light|dark)/.exec(location.search);   // ?theme=light|dark overrides
+    if (q) saved = q[1];
+    var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  })();
+</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
+        onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false})"></script>
+<script src="data/simulation_results.js"></script>
+<style>
+  :root {
+    --oi-blue: #0072B2; --oi-orange: #E69F00; --oi-sky: #56B4E9; --oi-green: #009E73;
+    --oi-yellow: #F0E442; --oi-verm: #D55E00; --oi-purple: #CC79A7; --oi-black: #000000;
+  }
+  html[data-theme="light"] {
+    --bg: #f6f7f9; --panel: #ffffff; --panel-2: #f1f4f8; --ink: #0f172a; --muted: #475569; --faint: #94a3b8;
+    --line: #e2e8f0; --grid: #e8edf3; --axis: #64748b; --accent: #0072B2; --hero: #0f172a; --hero-ink: #f8fafc;
+    --read-bg: #eef6fc; --read-line: #56B4E9; --pill-on: #e6f2fa; --shadow: 0 1px 2px rgba(15,23,42,.06), 0 4px 16px rgba(15,23,42,.05);
+    --ink-on-data: #0f172a; --target-line: #000000;
+  }
+  html[data-theme="dark"] {
+    --bg: #0b1120; --panel: #111a2e; --panel-2: #0f172a; --ink: #e5e7eb; --muted: #a3b1c6; --faint: #64748b;
+    --line: #1f2a40; --grid: #1b2539; --axis: #8193ad; --accent: #56B4E9; --hero: #0f172a; --hero-ink: #f8fafc;
+    --read-bg: #0f2236; --read-line: #0072B2; --pill-on: #11304a; --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.25);
+    --ink-on-data: #f8fafc; --target-line: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 "Inter", "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9em; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+  header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  header.top .wrap { display: flex; align-items: center; gap: 18px; height: 56px; }
+  header.top .brand { font-weight: 700; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  header.top nav { display: flex; gap: 14px; overflow-x: auto; flex: 1; }
+  header.top nav a { color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
+  header.top nav a:hover { color: var(--ink); }
+  .theme-btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+
+  .hero { background: radial-gradient(1200px 400px at 85% -10%, #12345a 0%, transparent 60%), var(--hero); color: var(--hero-ink); padding: 56px 0 40px; }
+  .hero .eyebrow { color: #56B4E9; font-weight: 600; font-size: 13px; letter-spacing: .12em; }
+  .hero h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.1; margin: 10px 0 12px; }
+  .hero p.lead { color: #cbd5e1; font-size: 18px; max-width: 820px; margin: 0 0 8px; }
+  .hero .team { color: #94a3b8; font-size: 15px; margin: 6px 0 22px; }
+  .hero .team b { color: #e2e8f0; font-weight: 600; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 18px; }
+  .kpi { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px 18px; }
+  .kpi .v { font-size: 34px; font-weight: 700; line-height: 1.1; color: #f8fafc; }
+  .kpi .l { color: #E69F00; font-weight: 600; font-size: 15px; margin-top: 4px; }
+  .kpi .s { color: #94a3b8; font-size: 13px; }
+  .hero .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .hero .links a { color: #f8fafc; background: #1e293b; border: 1px solid #334155; padding: 7px 14px; border-radius: 999px; text-decoration: none; font-size: 14px; }
+  .hero .links a:hover { border-color: #56B4E9; }
+
+  section.block { padding: 46px 0 8px; }
+  section.block > .wrap > h2 { font-size: 28px; margin: 0 0 6px; }
+  section.block > .wrap > p.sub { color: var(--muted); margin: 0 0 22px; max-width: 860px; }
+  .grid { display: grid; gap: 18px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  @media (max-width: 560px) { .g2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 16px; box-shadow: var(--shadow); min-width: 0; }
+  .card h3 { margin: 0 0 4px; font-size: 18px; }
+  .card .cap { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  .card.wide { grid-column: 1 / -1; }
+  .readme { background: var(--read-bg); border-left: 3px solid var(--read-line); border-radius: 8px; padding: 9px 12px; font-size: 14px; color: var(--ink); margin: 10px 0 0; }
+  .readme b { color: var(--accent); }
+  .finding { border-left: 3px solid var(--oi-verm); background: color-mix(in srgb, var(--oi-verm) 9%, var(--panel)); border-radius: 8px; padding: 10px 12px; font-size: 15px; margin: 10px 0 0; }
+
+  /* Layer toggles: unmistakably clickable checkbox pills */
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; border: 1.5px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 4px 11px 4px 8px; font: inherit; font-size: 13.5px; cursor: pointer; user-select: none; }
+  .pill .box { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid var(--axis); font-size: 12px; line-height: 1; color: var(--panel); background: transparent; font-weight: 700; }
+  .pill .sw { width: 18px; height: 4px; border-radius: 2px; background: var(--c); }
+  .pill .sw.dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 8px); }
+  .pill .sw.dot { width: 9px; height: 9px; border-radius: 50%; }
+  .pill.on { border-color: var(--accent); background: var(--pill-on); color: var(--ink); }
+  .pill.on .box { background: var(--accent); border-color: var(--accent); }
+  .pill:hover { border-color: var(--accent); }
+  .pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: var(--c); }
+  .legend i.dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 8px); }
+  .legend i.sq { width: 12px; height: 12px; border-radius: 3px; }
+  .legend i.dot { width: 9px; height: 9px; border-radius: 50%; }
+
+  svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+  svg.chart .gridl { stroke: var(--grid); stroke-width: 1; }
+  svg.chart .axisl { stroke: var(--axis); stroke-width: 1; }
+  svg.chart text { fill: var(--muted); font-size: 12px; font-family: inherit; }
+  svg.chart text.axt { fill: var(--ink); font-size: 12.5px; }
+  svg.chart .ink { fill: var(--ink-on-data); }
+  svg.chart .target { stroke: var(--target-line); }
+
+  /* Explorer */
+  .explorer { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .explorer { grid-template-columns: 1fr; } }
+  canvas#cam { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); touch-action: none; cursor: grab; display: block; }
+  canvas#cam.drag { cursor: grabbing; }
+  .hud { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .hud div { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .hud .k { color: var(--muted); font-size: 12.5px; }
+  .hud .val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .eq { overflow-x: auto; font-size: 15px; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 18px; margin: 6px 0 10px; }
+  .controls label { font-size: 13.5px; color: var(--muted); display: block; }
+  .controls output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; float: right; }
+  .controls input[type=range] { width: 100%; accent-color: var(--oi-blue); }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+  .presets button { border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  .presets button:hover { border-color: var(--accent); }
+  .status { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+  .status span { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .status span.ok { border-color: var(--oi-green); }
+  .status span.warn { border-color: var(--oi-orange); }
+  .status span.bad { border-color: var(--oi-verm); }
+
+  /* Media */
+  video, .shot { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; background: #000; }
+  .shot { background: var(--panel-2); }
+  .credit { font-size: 12.5px; color: var(--accent); font-weight: 600; margin: 8px 0 2px; }
+  figure { margin: 0; }
+  figcaption { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .pass { color: var(--oi-green); font-weight: 700; }
+  .fail { color: var(--oi-verm); font-weight: 700; }
+  ul.tight { margin: 6px 0 0; padding-left: 20px; }
+  ul.tight li { margin: 4px 0; }
+  .diagram { width: 100%; height: auto; display: block; }
+  .diagram text { fill: var(--ink); font-size: 13px; font-family: inherit; }
+  .diagram .sm { fill: var(--muted); font-size: 11.5px; }
+  .diagram rect.node { fill: var(--panel-2); stroke: var(--axis); stroke-width: 1.2; }
+  .diagram rect.grp { fill: none; stroke: var(--faint); stroke-dasharray: 5 4; }
+  .diagram path, .diagram line { stroke: var(--axis); stroke-width: 1.6; fill: none; }
+  footer { border-top: 1px solid var(--line); margin-top: 48px; padding: 26px 0 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top">PSA · Surveillance Camera</a>
+    <nav aria-label="Sections">
+      <a href="#explorer">Explorer</a>
+      <a href="#results">Results</a>
+      <a href="#analysis">Analysis</a>
+      <a href="#beyond">Beyond the course</a>
+      <a href="#verify">Verification</a>
+    </nav>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="Toggle light or dark theme">◐ Theme</button>
+  </div>
+</header>
+
+<!-- ============================== HERO ============================== -->
+<section class="hero" id="top">
+  <div class="wrap">
+    <div class="eyebrow">University of Aveiro · Project in Automation Systems · 2026</div>
+    <h1>AI-Powered Surveillance Camera</h1>
+    <p class="lead">A camera that finds people, follows one of them, recognises known faces and speaks: YOLOv8 tracking, face recognition and an MQTT link to a Webots simulation and to a physical pan-tilt unit.</p>
+    <p class="team">Team: <b>Gabriel Ribeiro</b> (vision pipeline) · <b>Diana Baldaia</b> (Webots simulation and MQTT bridge) · <b>Rita Matias</b> (pan-tilt hardware and actuation). Project proposed by Prof. Miguel Riem Oliveira.</p>
+    <div class="kpis" id="kpis"></div>
+    <div class="links">
+      <a href="https://github.com/gabriel-t-ribeiro/psa-pratica">Source on GitHub</a>
+      <a href="#explorer">Try the explorer</a>
+      <a href="#analysis">Engineering analysis</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== EXPLORER ============================== -->
+<section class="block" id="explorer">
+  <div class="wrap">
+    <h2>Interactive method explorer</h2>
+    <p class="sub">The interface between vision and actuation is a single polar vector. Drag the person in the virtual camera below to see exactly what the tracker publishes on the MQTT <code>Movement</code> topic, then close the loop with the pan-tilt simulator.</p>
+
+    <div class="card">
+      <h3>1 · From a bounding box to the movement vector</h3>
+      <p class="cap">Virtual 640×480 camera with the Webots field of view (0.9 rad). The aim point is 30 % of the box height below its top edge (head/chest).</p>
+      <div class="pills" id="camPills"></div>
+      <div class="explorer">
+        <div>
+          <canvas id="cam" width="640" height="480" aria-label="Virtual camera: drag the person box"></canvas>
+          <div class="readme"><b>How to read this:</b> drag the box (or use the arrow keys after clicking it). The arrow from the frame centre to the aim point is the vector: its length relative to the half-diagonal is the magnitude <span class="mono">m</span>; its direction is the angle <span class="mono">θ</span> (0° = right, 90° = down, image convention). The dashed lines split it into the pan (<span class="mono">dx</span>) and tilt (<span class="mono">dy</span>) commands the actuator uses. Rings mark m = 0.25, 0.5, 0.75; the shaded disc is an example actuator dead-zone.</div>
+        </div>
+        <div>
+          <div class="hud" id="hud"></div>
+          <div class="eq">
+            $$m=\frac{\lVert \mathbf{p}-\mathbf{c}\rVert}{\tfrac12\sqrt{W^2+H^2}},\qquad \theta=\operatorname{atan2}(p_y-c_y,\;p_x-c_x)$$
+            $$dx = m\cos\theta,\qquad dy = m\sin\theta$$
+            $$\phi_{\text{pan}}=\arctan\frac{p_x-c_x}{f},\qquad f=\frac{W/2}{\tan(\text{HFOV}/2)}$$
+          </div>
+          <div class="readme"><b>Why it matters:</b> both components are divided by the same half-diagonal, so one pixel means the same error on both axes. The small-angle reading <span class="mono">u/f</span> over-estimates the true bearing by at most <span id="edgeErr"></span> at the image edge.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3>2 · Closing the loop: incremental pan-tilt control</h3>
+      <p class="cap">Diana's Webots bridge and Rita's hardware both use the same incremental law: every processed frame nudges the camera by a gain times the error. With the pinhole measurement, a processing delay of <span class="mono">d</span> frames, a dead-zone and the field-of-view limit, the pan angle evolves as below.</p>
+      <div class="eq">$$\psi_{k+1}=\operatorname{sat}\!\Big(\psi_k+G\,e_{k-d}\Big),\qquad e_k=\frac{f\tan(\phi-\psi_k)}{R}\;\;(0\text{ if }|e_k|<\delta\text{ or the target is outside the FOV}),\qquad K=G\,\frac{f}{R}$$</div>
+      <div class="presets" id="presets"></div>
+      <div class="controls">
+        <label>Gain G (rad per unit error) <output id="oG"></output><input type="range" id="sG" min="0.01" max="1" step="0.01"></label>
+        <label>Processing delay d (frames) <output id="oD"></output><input type="range" id="sD" min="0" max="4" step="1"></label>
+        <label>Dead-zone δ (normalised) <output id="oZ"></output><input type="range" id="sZ" min="0" max="0.15" step="0.005"></label>
+        <label>Vision rate (FPS) <output id="oF"></output><input type="range" id="sF" min="5" max="60" step="1"></label>
+        <label>Target jump φ (deg) <output id="oP"></output><input type="range" id="sP" min="2" max="25" step="1"></label>
+      </div>
+      <div class="status" id="loopStatus"></div>
+      <div class="pills" id="loopPills"></div>
+      <div id="loopChart"></div>
+      <div class="readme"><b>How to read this:</b> the dotted line is the target bearing; the thick line is the camera pan angle ψ over time (seconds at the chosen vision rate). The shaded band is where the target is still inside the field of view: if the camera overshoots beyond it, the detector loses the person, the error becomes zero and the loop freezes. The status chips compare the loop gain <span class="mono">K</span> with the stability limit for the chosen delay.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== RESULTS ============================== -->
+<section class="block" id="results">
+  <div class="wrap">
+    <h2>Coursework results</h2>
+    <p class="sub">What the team built during the semester, and what the vision pipeline measurably does. Every chart on this page is drawn from <code>docs/data/simulation_results.json</code>, produced by <code>scripts/generate_figures.py</code> with the real models.</p>
+
+    <div class="card">
+      <h3>System architecture</h3>
+      <p class="cap">The vision code does not know where frames come from or where vectors go: MQTT topics decouple it from the webcam, the Webots camera and the pan-tilt unit.</p>
+      <svg class="diagram" viewBox="0 0 1100 300" role="img" aria-label="Architecture: camera or Webots publishes frames on MQTT topic Camera; PersonTracker tracks people, detects faces every N frames, recognises them in a worker thread and publishes the movement vector on topic Movement; the pan-tilt controller moves the servos.">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--axis);stroke:none"/></marker></defs>
+        <rect class="node" x="10" y="40" width="170" height="56" rx="10"/><text x="95" y="64" text-anchor="middle">Webcam (OpenCV)</text><text class="sm" x="95" y="83" text-anchor="middle">direct capture</text>
+        <rect class="node" x="10" y="160" width="170" height="56" rx="10"/><text x="95" y="184" text-anchor="middle">Webots camera</text><text class="sm" x="95" y="203" text-anchor="middle">Diana · JPEG over MQTT</text>
+        <rect class="node" x="225" y="160" width="120" height="56" rx="10"/><text x="285" y="184" text-anchor="middle">MQTT broker</text><text class="sm" x="285" y="203" text-anchor="middle">topic "Camera"</text>
+        <rect class="grp" x="380" y="14" width="420" height="272" rx="14"/><text class="sm" x="394" y="34">PersonTracker (Gabriel) · visao/person_tracker.py</text>
+        <rect class="node" x="400" y="48" width="180" height="56" rx="10"/><text x="490" y="72" text-anchor="middle">YOLOv8n + BoT-SORT</text><text class="sm" x="490" y="91" text-anchor="middle">people + track IDs</text>
+        <rect class="node" x="400" y="128" width="180" height="56" rx="10"/><text x="490" y="152" text-anchor="middle">Aim point + vector</text><text class="sm" x="490" y="171" text-anchor="middle">sticky target (m, θ)</text>
+        <rect class="node" x="605" y="48" width="180" height="56" rx="10"/><text x="695" y="72" text-anchor="middle">YOLOv8-face</text><text class="sm" x="695" y="91" text-anchor="middle">person crops, every N frames</text>
+        <rect class="node" x="605" y="128" width="180" height="56" rx="10"/><text x="695" y="152" text-anchor="middle">LIFO → SFace thread</text><text class="sm" x="695" y="171" text-anchor="middle">DeepFace · known_faces/</text>
+        <rect class="node" x="605" y="208" width="180" height="56" rx="10"/><text x="695" y="232" text-anchor="middle">TTS + auto-enroll</text><text class="sm" x="695" y="251" text-anchor="middle">pyttsx3 · enroll.py</text>
+        <rect class="node" x="400" y="208" width="180" height="56" rx="10"/><text x="490" y="232" text-anchor="middle">Overlay + CSV log</text><text class="sm" x="490" y="251" text-anchor="middle">main.py</text>
+        <rect class="node" x="840" y="128" width="120" height="56" rx="10"/><text x="900" y="152" text-anchor="middle">MQTT broker</text><text class="sm" x="900" y="171" text-anchor="middle">topic "Movement"</text>
+        <rect class="node" x="975" y="60" width="115" height="66" rx="10"/><text x="1032" y="84" text-anchor="middle">Pan-tilt unit</text><text class="sm" x="1032" y="102" text-anchor="middle">Rita · serial</text><text class="sm" x="1032" y="117" text-anchor="middle">1 Mbaud JSON</text>
+        <rect class="node" x="975" y="186" width="115" height="66" rx="10"/><text x="1032" y="210" text-anchor="middle">Webots motors</text><text class="sm" x="1032" y="228" text-anchor="middle">Diana · pan/tilt</text><text class="sm" x="1032" y="243" text-anchor="middle">K_SERVO = 0.05</text>
+        <path d="M180,68 L398,74" marker-end="url(#ah)"/>
+        <path d="M180,188 L223,188" marker-end="url(#ah)"/>
+        <path d="M345,188 C372,188 372,80 398,80" marker-end="url(#ah)"/>
+        <path d="M490,104 L490,126" marker-end="url(#ah)"/>
+        <path d="M580,76 L603,76" marker-end="url(#ah)"/>
+        <path d="M695,104 L695,126" marker-end="url(#ah)"/>
+        <path d="M695,184 L695,206" marker-end="url(#ah)"/>
+        <path d="M490,184 L490,206" marker-end="url(#ah)"/>
+        <path d="M580,156 C600,156 600,196 620,196 L810,196 C825,196 825,156 838,156" marker-end="url(#ah)"/>
+        <path d="M960,150 C968,150 966,95 973,95" marker-end="url(#ah)"/>
+        <path d="M960,162 C968,162 966,218 973,218" marker-end="url(#ah)"/>
+      </svg>
+    </div>
+
+    <h3 style="margin:26px 0 10px">Team demos</h3>
+    <div class="grid g4" id="videos"></div>
+
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card">
+        <h3>Person detection: precision vs recall</h3>
+        <p class="cap" id="prCap"></p>
+        <div class="pills" id="prPills"></div>
+        <div id="prChart"></div>
+        <div class="readme"><b>How to read this:</b> each point on the curve is one confidence threshold; moving right accepts more detections (higher recall, lower precision). The shaded area is AP50 (a detection counts if its box overlaps a labelled person by IoU ≥ 0.5). Markers show the thresholds the code actually uses.</div>
+      </div>
+      <div class="card">
+        <h3>Choosing the confidence threshold</h3>
+        <p class="cap">Precision, recall and F1 on the same 254 labelled people, as a function of the threshold.</p>
+        <div class="pills" id="cfPills"></div>
+        <div id="cfChart"></div>
+        <div class="readme"><b>How to read this:</b> F1 balances precision and recall; its peak is the best single threshold. The dashed verticals are the tracker's internal gate (conf/2 = 0.25), the "Accepted" threshold used in the CSV log (0.50) and the F1 optimum.</div>
+      </div>
+
+      <div class="card wide">
+        <h3>Tracking state over time (Webots loft, six pedestrians)</h3>
+        <p class="cap">The tracker run exactly as <code>PersonTracker.run()</code> configures it, on Diana's 44-second simulation clip; the world file contains six pedestrians.</p>
+        <div class="pills" id="cntPills"></div>
+        <div id="cntChart"></div>
+        <div class="readme"><b>How to read this:</b> the step lines count people detected in each frame (above the tracker gate, and above the 0.50 accept threshold); the dashed line is the number of pedestrians that exist in the world. Gaps below it come from occlusion (stairs, glass partition, mirror, carried box) and distance.</div>
+      </div>
+
+      <div class="card wide">
+        <h3>Track-ID lifetimes</h3>
+        <p class="cap" id="rasterCap"></p>
+        <div id="rasterChart"></div>
+        <div class="readme"><b>How to read this:</b> each horizontal bar is one track ID, from the frame it was created to the last frame it was seen, sorted by first appearance. With perfect tracking there would be six long bars. Every short new bar is an identity the face recogniser and the text-to-speech announcer treat as a new person.</div>
+      </div>
+
+      <div class="card">
+        <h3>Movement vector sent to the pan-tilt unit</h3>
+        <p class="cap">Magnitude and angle of the vector for the followed (sticky) target, frame by frame.</p>
+        <div class="pills" id="vecPills"></div>
+        <div id="vecChart"></div>
+        <div class="readme"><b>How to read this:</b> left axis: magnitude <span class="mono">m</span> (0 = person centred, 1 = image corner); right axis: angle <span class="mono">θ</span> in degrees. Vertical jumps in <span class="mono">m</span> are moments when the followed track ID was lost and the camera locked onto another person.</div>
+      </div>
+      <div class="card">
+        <h3>Processing time per frame</h3>
+        <p class="cap" id="msCap"></p>
+        <div class="pills" id="msPills"></div>
+        <div id="msChart"></div>
+        <div class="readme"><b>How to read this:</b> time spent by detection + tracking for each frame of the clip. Anything below the dashed 33.3 ms line keeps up with a 30 FPS camera. Spikes are tracker re-initialisations and OS scheduling noise.</div>
+      </div>
+
+      <div class="card wide">
+        <h3>Historical results and diagnostics (June 2026)</h3>
+        <p class="cap">Authentic plots from the end-of-semester validation on the team's private <code>Human_Dataset_v2</code>, kept unmodified, plus one diagnostic frame from a webcam recording.</p>
+        <div class="grid g3">
+          <figure><img class="shot" src="historical/BoxPR_curve.png" alt="Original June precision-recall curve: person 0.585, bicycle 0.000, all classes 0.293 mAP@0.5" loading="lazy"><figcaption>Original PR curve. The legend's "all classes 0.293" is the mean of <b>person 0.585</b> and an empty <b>bicycle 0.000</b> class.</figcaption></figure>
+          <figure><img class="shot" src="historical/BoxF1_curve.png" alt="Original June F1-confidence curve" loading="lazy"><figcaption>Original F1 curve: the person F1 peaks near 0.61 around confidence 0.3 on this harder, private dataset.</figcaption></figure>
+          <figure><img class="shot" src="historical/stale_face_box.jpg" alt="Webcam frame with a red face box on an empty wall next to the person" loading="lazy"><figcaption>Stale cached face box: faces are re-detected only every 5th frame, so the red "Face 0.83" box stays where the head was.</figcaption></figure>
+        </div>
+        <div class="finding"><b>Metric bug found during the audit:</b> the headline mAP@0.5 = 0.293 reported in June was halved by a class-map mismatch (the dataset's labels did not match the COCO class list, so an empty "bicycle" class was averaged in). The correct single-class figure is <b>person AP50 = 0.585</b>. New runs evaluate the person class only.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ANALYSIS ============================== -->
+<section class="block" id="analysis">
+  <div class="wrap">
+    <h2>Engineering analysis and limitations</h2>
+    <p class="sub">What the numbers say, without spin.</p>
+    <div class="grid g2">
+      <div class="card"><h3>Findings</h3><ul class="tight" id="findings"></ul></div>
+      <div class="card"><h3>Limitations of this evaluation</h3>
+        <ul class="tight">
+          <li><b>Small validation set.</b> coco128 has 61 images with people (254 labels), so AP50 carries several points of sampling uncertainty; the team's own dataset is private and was not redistributed.</li>
+          <li><b>Ground truth in simulation is a count, not boxes.</b> Six pedestrians exist in the world file, but some are legitimately hidden in many frames; the people-per-frame chart is an upper bound, and ID inflation is measured against six.</li>
+          <li><b>Overview camera.</b> The tracking clip is Diana's third-person recording of the loft, not the pan-tilt camera feed, so people are small and often occluded.</li>
+          <li><b>One machine.</b> Latency was measured on an Apple M5 (CPU and MPS) only.</li>
+          <li><b>Control model.</b> Pan axis only, no motor dynamics or backlash; Rita's hardware code is private, so her dead-zone and gains are illustrative. The Webots gain <code>K_SERVO = 0.05</code> is taken from Diana's controller.</li>
+          <li><b>Face recognition accuracy was not benchmarked:</b> there is no consented, labelled face set to publish.</li>
+        </ul>
+      </div>
+      <div class="card wide"><h3>Bugs fixed during the portfolio audit</h3>
+        <p class="cap">All fixes keep the public API (<code>PersonTracker(...)</code>, <code>run()</code>, <code>log_detections()</code>). Unit tests in <code>tests/test_geometry.py</code> cover the vector geometry and target selection.</p>
+        <table>
+          <thead><tr><th>Issue</th><th>Effect before</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td><code>cleanup()</code> without DeepFace</td><td>Crashed with <code>AttributeError</code> on shutdown (reproduced)</td><td>Guard the optional thread; also disconnect MQTT</td></tr>
+            <tr><td>Bare <code>except:</code> on the MQTT frame queue</td><td>Ctrl+C was swallowed in MQTT mode</td><td>Catch <code>queue.Empty</code> only</td></tr>
+            <tr><td>Target = <code>boxes[0]</code></td><td>Camera could jump between people every frame</td><td>Sticky target by track ID, most confident on loss</td></tr>
+            <tr><td>Auto-enroll path</td><td><code>enroll.py</code> only found when run from <code>visao/</code></td><td>Resolved next to the module</td></tr>
+            <tr><td>FPS print</td><td>Ignored display and logging time (over-stated)</td><td>Full-loop EMA plus processing time</td></tr>
+            <tr><td>Face cadence <code>&gt; 3</code></td><td>Implicit every-5th-frame rule</td><td><code>face_detect_interval=5</code> parameter</td></tr>
+            <tr><td>Hard-coded <code>C:/Users/…</code> paths in Webots controllers</td><td>Simulation only ran on one laptop</td><td>Paths relative to each controller</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== BEYOND ============================== -->
+<section class="block" id="beyond">
+  <div class="wrap">
+    <h2>Beyond the course constraints</h2>
+    <p class="sub">Extra experiments run for this showcase on the existing footage: no new recordings. They test whether the problems above are tuning issues or structural.</p>
+    <div class="grid g2">
+      <div class="card wide">
+        <h3>BoT-SORT vs ByteTrack on the same clip</h3>
+        <p class="cap">Generated by the figure script: both trackers on Diana's loft clip, colours by track ID, with a running count of unique IDs.</p>
+        <video controls muted playsinline preload="none" poster="media/tracker_comparison.jpg" src="media/tracker_comparison.mp4"></video>
+      </div>
+      <div class="card">
+        <h3>Identity fragmentation by configuration</h3>
+        <p class="cap">Unique track IDs over the 44-second clip (lower is better).</p>
+        <div class="legend" id="tgLegend"></div>
+        <div id="tgChart"></div>
+        <div class="readme"><b>How to read this:</b> four configurations (confidence gate × input size), one bar per tracker. The dashed line is the six pedestrians: a perfect tracker would sit on it.</div>
+      </div>
+      <div class="card">
+        <h3>Track persistence and speed</h3>
+        <p class="cap">Mean lifetime of a track ID, with tracking FPS above each bar.</p>
+        <div class="legend" id="tlLegend"></div>
+        <div id="tlChart"></div>
+        <p class="cap" id="tlFps" style="margin:4px 0 0"></p>
+        <div class="readme"><b>How to read this:</b> longer bars mean identities survive longer before fragmenting. Labels give the measured tracking throughput on the Apple M5 GPU.</div>
+      </div>
+      <div class="card">
+        <h3>Latency by device, input size and precision</h3>
+        <p class="cap">Person tracking time per frame (median; whisker to p90).</p>
+        <div class="legend" id="latLegend"></div>
+        <div id="latChart"></div>
+        <div class="readme"><b>How to read this:</b> lower is faster; numbers above the bars are frames per second. The dashed line is the 33.3 ms budget of a 30 FPS camera.</div>
+      </div>
+      <div class="card">
+        <h3>Pipeline FPS vs face-detection interval</h3>
+        <p class="cap">Person tracking plus the face detector on every person crop, run once every N frames (640 px).</p>
+        <div class="pills" id="amPills"></div>
+        <div id="amChart"></div>
+        <div class="readme"><b>How to read this:</b> each line is one device and number of people in view. Moving right runs face detection less often. Above the dashed line the pipeline keeps up with a 30 FPS camera; the dotted vertical is the default N = 5.</div>
+      </div>
+      <div class="card">
+        <h3>Pan response to a 20° target jump</h3>
+        <p class="cap">Nonlinear loop model with a one-frame delay: Diana's gain and three alternatives.</p>
+        <div class="pills" id="stPills"></div>
+        <div id="stChart"></div>
+        <div class="readme"><b>How to read this:</b> curves show the camera pan angle after the person jumps 20° to the side. The shaded band is "target still in view". The K = 1.10 curve overshoots out of the field of view, loses the person and freezes.</div>
+      </div>
+      <div class="card">
+        <h3>Stability limit vs processing delay</h3>
+        <p class="cap">Largest loop gain that still converges, for d frames of delay, computed three independent ways.</p>
+        <div class="pills" id="sbPills"></div>
+        <div id="sbChart"></div>
+        <div class="readme"><b>How to read this:</b> any gain under the green curve converges. The line is the closed form \(K_\text{crit}=2\sin\frac{\pi}{4d+2}\); circles are roots of \(z^{d+1}-z^d+K=0\); crosses come from bisection on the simulated loop. The dashed line is the gain in Diana's Webots bridge.</div>
+      </div>
+      <div class="card wide">
+        <h3>Pinhole check of the small-angle model</h3>
+        <p class="cap">True bearing to the target vs the linear reading the controller implicitly uses.</p>
+        <div class="pills" id="phPills"></div>
+        <div id="phChart"></div>
+        <div class="readme"><b>How to read this:</b> horizontal axis is the pixel offset from the image centre on the 640-px Webots camera. The gap between the curves is the angular error of treating pixels as proportional to angle; it is zero at the centre and largest at the edge.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== VERIFY ============================== -->
+<section class="block" id="verify">
+  <div class="wrap">
+    <h2>Verification</h2>
+    <p class="sub">Numerical sanity checks executed by <code>scripts/generate_figures.py</code>; the script exits with an error if any fails.</p>
+    <div class="card">
+      <table><thead><tr><th>Check</th><th>Value</th><th>Expected</th><th>Tolerance</th><th>Result</th></tr></thead><tbody id="checks"></tbody></table>
+      <p class="cap" style="margin-top:10px" id="metaLine"></p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>Reproduce: <code>pip install -r requirements.txt</code> then <code>python scripts/generate_figures.py</code>. Source, tests and the Webots world: <a href="https://github.com/gabriel-t-ribeiro/psa-pratica">github.com/gabriel-t-ribeiro/psa-pratica</a>.</p>
+    <p>Gabriel Ribeiro (vision pipeline) · Diana Baldaia (Webots simulation) · Rita Matias (pan-tilt hardware). University of Aveiro, 2026. Colours follow the Okabe-Ito colour-blind-safe palette.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var D = window.PSA_DATA;
+  if (!D) { document.body.insertAdjacentHTML("afterbegin", "<p style='padding:20px'>data/simulation_results.js is missing: run scripts/generate_figures.py.</p>"); return; }
+  var C = { blue: "#0072B2", orange: "#E69F00", sky: "#56B4E9", green: "#009E73", yellow: "#F0E442", verm: "#D55E00", purple: "#CC79A7", black: "#000000" };
+  var CYCLE = [C.blue, C.orange, C.green, C.verm, C.purple, C.sky, C.yellow, C.black];
+  var NS = "http://www.w3.org/2000/svg";
+  function $(id) { return document.getElementById(id); }
+  function fmt(x, d) { return Number(x).toFixed(d === undefined ? 2 : d); }
+
+  // ------------------------------------------------------------------ theme
+  $("themeBtn").addEventListener("click", function () {
+    var html = document.documentElement;
+    var next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    html.setAttribute("data-theme", next);
+    try { localStorage.setItem("psa-theme", next); } catch (e) {}
+    drawCam();
+  });
+
+  // ------------------------------------------------------------- SVG charts
+  function el(tag, attrs, parent) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function niceTicks(min, max, n) {
+    var span = max - min, step = Math.pow(10, Math.floor(Math.log10(span / n))), err = span / n / step;
+    if (err >= 7.5) step *= 10; else if (err >= 3.5) step *= 5; else if (err >= 1.5) step *= 2;
+    var out = [], t = Math.ceil(min / step - 1e-9) * step;
+    for (; t <= max + step * 1e-6; t += step) out.push(+t.toFixed(10));
+    return out;
+  }
+  function chart(host, o) {
+    host.innerHTML = "";
+    var W = Math.max(300, Math.round(host.clientWidth || 640)), H = o.height || 280, m = Object.assign({ t: 10, r: o.y2 ? 58 : 16, b: 46, l: 58 }, o.margin || {});
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, class: "chart", role: "img", "aria-label": o.aria || "" }, host);
+    var pw = W - m.l - m.r, ph = H - m.t - m.b;
+    function lin(d0, d1, r0, r1) { return function (v) { return r0 + (v - d0) / (d1 - d0) * (r1 - r0); }; }
+    var sx = o.x.band ? null : lin(o.x.min, o.x.max, m.l, m.l + pw);
+    var sy = lin(o.y.min, o.y.max, m.t + ph, m.t);
+    var sy2 = o.y2 ? lin(o.y2.min, o.y2.max, m.t + ph, m.t) : null;
+    var gGrid = el("g", {}, svg), gAx = el("g", {}, svg);
+    var yt = o.y.ticks || niceTicks(o.y.min, o.y.max, 5);
+    yt.forEach(function (t) {
+      el("line", { x1: m.l, x2: m.l + pw, y1: sy(t), y2: sy(t), class: "gridl" }, gGrid);
+      var tx = el("text", { x: m.l - 7, y: sy(t) + 4, "text-anchor": "end" }, gAx); tx.textContent = o.y.fmt ? o.y.fmt(t) : t;
+    });
+    if (o.x.band) {
+      var n = o.x.cats.length, bw = pw / n;
+      sx = function (i) { return m.l + bw * (i + 0.5); }; sx.bw = bw;
+      o.x.cats.forEach(function (c, i) {
+        String(c).split("\n").forEach(function (line, j) {
+          var tx = el("text", { x: sx(i), y: m.t + ph + 17 + j * 14, "text-anchor": "middle" }, gAx); tx.textContent = line;
+        });
+      });
+    } else {
+      (o.x.ticks || niceTicks(o.x.min, o.x.max, 6)).forEach(function (t) {
+        el("line", { x1: sx(t), x2: sx(t), y1: m.t, y2: m.t + ph, class: "gridl" }, gGrid);
+        var tx = el("text", { x: sx(t), y: m.t + ph + 17, "text-anchor": "middle" }, gAx); tx.textContent = o.x.fmt ? o.x.fmt(t) : t;
+      });
+    }
+    if (o.y2) {
+      (o.y2.ticks || niceTicks(o.y2.min, o.y2.max, 5)).forEach(function (t) {
+        var tx = el("text", { x: m.l + pw + 7, y: sy2(t) + 4, "text-anchor": "start" }, gAx); tx.textContent = t;
+      });
+      var l2 = el("text", { class: "axt", transform: "translate(" + (W - 10) + "," + (m.t + ph / 2) + ") rotate(90)", "text-anchor": "middle" }, gAx); l2.textContent = o.y2.label;
+    }
+    el("line", { x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph, class: "axisl" }, gAx);
+    el("line", { x1: m.l, x2: m.l, y1: m.t, y2: m.t + ph, class: "axisl" }, gAx);
+    var xl = el("text", { class: "axt", x: m.l + pw / 2, y: H - 6, "text-anchor": "middle" }, gAx); xl.textContent = o.x.label || "";
+    var yl = el("text", { class: "axt", transform: "translate(14," + (m.t + ph / 2) + ") rotate(-90)", "text-anchor": "middle" }, gAx); yl.textContent = o.y.label || "";
+    var clipId = "c" + Math.random().toString(36).slice(2);
+    var cp = el("clipPath", { id: clipId }, el("defs", {}, svg));
+    el("rect", { x: m.l, y: m.t - 2, width: pw, height: ph + 4 }, cp);
+    var plot = el("g", { "clip-path": "url(#" + clipId + ")" }, svg);
+    var layers = {};
+    function layer(name) { return layers[name] || (layers[name] = el("g", { "data-layer": name }, plot)); }
+    function path(pts, y) {
+      var s = "", pen = false;
+      for (var i = 0; i < pts.length; i++) {
+        var p = pts[i];
+        if (p[1] === null || p[1] === undefined || isNaN(p[1])) { pen = false; continue; }
+        s += (pen ? "L" : "M") + sx(p[0]).toFixed(1) + "," + (y || sy)(p[1]).toFixed(1); pen = true;
+      }
+      return s;
+    }
+    var api = {
+      svg: svg, sx: sx, sy: sy, sy2: sy2, pw: pw, ph: ph, m: m, layers: layers, layer: layer,
+      line: function (name, pts, c, opt) { opt = opt || {}; return el("path", { d: path(pts, opt.y2 ? sy2 : null), fill: "none", stroke: c, "stroke-width": opt.w || 2, "stroke-dasharray": opt.dash || "", "stroke-linejoin": "round", class: opt.cls || "" }, layer(name)); },
+      step: function (name, xs, ys, c, w) { var s = ""; for (var i = 0; i < xs.length; i++) { var X = sx(xs[i]).toFixed(1), Y = sy(ys[i]).toFixed(1); s += (i ? "H" + X + "V" + Y : "M" + X + "," + Y); } return el("path", { d: s, fill: "none", stroke: c, "stroke-width": w || 1.3 }, layer(name)); },
+      dots: function (name, pts, c, r, opt) { opt = opt || {}; var g = layer(name); pts.forEach(function (p) { if (p[1] === null || p[1] === undefined) return; el("circle", { cx: sx(p[0]), cy: (opt.y2 ? sy2 : sy)(p[1]), r: r || 2, fill: opt.hollow ? "none" : c, stroke: c, "stroke-width": opt.hollow ? 1.8 : 0 }, g); }); },
+      cross: function (name, pts, c, s) { var g = layer(name); s = s || 5; pts.forEach(function (p) { var X = sx(p[0]), Y = sy(p[1]); el("path", { d: "M" + (X - s) + "," + (Y - s) + "L" + (X + s) + "," + (Y + s) + "M" + (X - s) + "," + (Y + s) + "L" + (X + s) + "," + (Y - s), stroke: c, "stroke-width": 2 }, g); }); },
+      area: function (name, pts, c, op) { var d = path(pts) + "L" + sx(pts[pts.length - 1][0]) + "," + sy(o.y.min) + "L" + sx(pts[0][0]) + "," + sy(o.y.min) + "Z"; return el("path", { d: d, fill: c, "fill-opacity": op || 0.2, stroke: "none" }, layer(name)); },
+      hband: function (name, y0, y1, c, op) { return el("rect", { x: m.l, width: pw, y: sy(y1), height: sy(y0) - sy(y1), fill: c, "fill-opacity": op || 0.12 }, layer(name)); },
+      hline: function (name, y, c, dash, cls) { return el("line", { x1: m.l, x2: m.l + pw, y1: sy(y), y2: sy(y), stroke: c, "stroke-width": 1.6, "stroke-dasharray": dash || "6 4", class: cls || "" }, layer(name)); },
+      vline: function (name, x, c, dash) { return el("line", { x1: sx(x), x2: sx(x), y1: m.t, y2: m.t + ph, stroke: c, "stroke-width": 1.6, "stroke-dasharray": dash || "6 4" }, layer(name)); },
+      seg: function (name, x0, x1, y, c, w) { return el("line", { x1: sx(x0), x2: Math.max(sx(x1), sx(x0) + 1.5), y1: sy(y), y2: sy(y), stroke: c, "stroke-width": w || 3 }, layer(name)); },
+      bar: function (name, i, off, w, v, c, v0) { var y0 = sy(v0 || 0), y1 = sy(v); return el("rect", { x: sx(i) + off, y: Math.min(y0, y1), width: w, height: Math.abs(y0 - y1), fill: c, stroke: "#000", "stroke-opacity": 0.5, "stroke-width": 0.6 }, layer(name)); },
+      text: function (name, x, y, s, opt) { opt = opt || {}; var t = el("text", { x: x, y: y, "text-anchor": opt.anchor || "middle", class: opt.cls || "ink", "font-size": opt.size || 11 }, opt.free ? svg : layer(name)); t.textContent = s; return t; }
+    };
+    CHARTS[host.id] = api;
+    return api;
+  }
+  // Registry of live charts and of the layers the user switched off (survives re-renders)
+  var CHARTS = {}, HIDDEN = {};
+  function applyHidden(id) {
+    var c = CHARTS[id], h = HIDDEN[id];
+    if (!c) return;
+    Object.keys(c.layers).forEach(function (k) { c.layers[k].style.display = h && h[k] ? "none" : ""; });
+  }
+  // Checkbox-pill toggles that show/hide chart layers (all on by default)
+  function pills(host, items, chartId, onToggle) {
+    host.innerHTML = "";
+    host.setAttribute("role", "group");
+    var key = chartId || host.id, hid = HIDDEN[key] || (HIDDEN[key] = {});
+    items.forEach(function (it) {
+      var on0 = !it.layers.some(function (ln) { return hid[ln]; });
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "pill" + (on0 ? " on" : ""); b.setAttribute("aria-pressed", String(on0));
+      b.innerHTML = '<span class="box">' + (on0 ? "✓" : "☐") + '</span><span class="sw ' + (it.style || "") + '" style="--c:' + it.c + '"></span>' + it.label;
+      b.addEventListener("click", function () {
+        var on = !b.classList.contains("on");
+        b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+        b.querySelector(".box").textContent = on ? "✓" : "☐";
+        it.layers.forEach(function (ln) { if (on) delete hid[ln]; else hid[ln] = 1; if (onToggle) onToggle(ln, on); });
+        if (chartId) applyHidden(chartId);
+      });
+      host.appendChild(b);
+    });
+  }
+  function legend(host, items) {
+    host.innerHTML = items.map(function (it) { return '<span><i class="' + (it.style || "") + '" style="--c:' + it.c + '"></i>' + it.label + "</span>"; }).join("");
+  }
+
+  // --------------------------------------------------------------- hero KPIs
+  var V = D.validation, T = D.tracking, L = D.latency, K = D.control, G = D.tracker_grid;
+  var gpu640 = L.rows.filter(function (r) { return r.stage === "person_track" && r.device !== "cpu" && r.imgsz === 640 && !r.half; })[0];
+  var cpu640 = L.rows.filter(function (r) { return r.stage === "person_track" && r.device === "cpu" && r.imgsz === 640; })[0];
+  var kp = [
+    [fmt(V.ap50_ultralytics, 3), "person AP50", "YOLOv8n · coco128 · " + V.n_person_labels + " people"],
+    [gpu640 ? Math.round(1000 / gpu640.median_ms) : "n/a", "tracking FPS", D.meta.chip + " GPU (MPS) · 640 px"],
+    [T.unique_ids + " / " + T.gt_pedestrians, "track IDs / pedestrians", "44 s Webots loft clip"],
+    ["×" + Math.round(K.margin_d1), "pan-tilt gain margin", "Webots gain vs. stability limit"]
+  ];
+  $("kpis").innerHTML = kp.map(function (k) { return '<div class="kpi"><div class="v">' + k[0] + '</div><div class="l">' + k[1] + '</div><div class="s">' + k[2] + "</div></div>"; }).join("");
+
+  // ----------------------------------------------------------- 1. explorer
+  var cam = $("cam"), ctx = cam.getContext("2d");
+  var CW = 640, CH = 480, HFOV = K.camera.hfov_rad, FPX = K.camera.f_px, RPX = K.camera.R_px;
+  var box = { cx: 470, cy: 300, w: 110, h: 250 };
+  var camLayers = { vector: true, split: true, rings: true, dead: true, grid: true };
+  pills($("camPills"), [
+    { label: "vector (m, θ)", c: C.verm, layers: ["vector"] },
+    { label: "pan / tilt split (dx, dy)", c: C.orange, style: "dash", layers: ["split"] },
+    { label: "magnitude rings", c: C.sky, layers: ["rings"] },
+    { label: "dead-zone δ = 0.05", c: C.green, layers: ["dead"] },
+    { label: "bearing grid (5° steps)", c: C.purple, style: "dash", layers: ["grid"] }
+  ], null, function (layer, on) { camLayers[layer] = on; drawCam(); });
+  function cssv(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function aim() { return { x: box.cx, y: box.cy - 0.2 * box.h }; }
+  function vec() {
+    var a = aim(), dx = a.x - CW / 2, dy = a.y - CH / 2;
+    return { m: Math.hypot(dx, dy) / RPX, th: Math.atan2(dy, dx) * 180 / Math.PI, dxp: dx, dyp: dy };
+  }
+  function arrow(x0, y0, x1, y1, col, w, dash) {
+    ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]);
+    var a = Math.atan2(y1 - y0, x1 - x0), L2 = 12;
+    if (Math.hypot(x1 - x0, y1 - y0) > 14) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - L2 * Math.cos(a - 0.4), y1 - L2 * Math.sin(a - 0.4)); ctx.lineTo(x1 - L2 * Math.cos(a + 0.4), y1 - L2 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+  function drawCam() {
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    ctx.clearRect(0, 0, CW, CH);
+    var g = ctx.createLinearGradient(0, 0, 0, CH);
+    g.addColorStop(0, dark ? "#1b2a40" : "#e9eef5"); g.addColorStop(1, dark ? "#121c2e" : "#d8e0ea");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = dark ? "#18263a" : "#cfd8e3"; ctx.fillRect(0, CH * 0.72, CW, CH * 0.28);
+    var c0x = CW / 2, c0y = CH / 2;
+    if (camLayers.grid) {
+      ctx.save(); ctx.strokeStyle = C.purple; ctx.globalAlpha = 0.45; ctx.setLineDash([3, 5]); ctx.lineWidth = 1;
+      for (var deg = -25; deg <= 25; deg += 5) { var u = FPX * Math.tan(deg * Math.PI / 180); ctx.beginPath(); ctx.moveTo(c0x + u, 0); ctx.lineTo(c0x + u, CH); ctx.stroke(); }
+      for (deg = -20; deg <= 20; deg += 5) { var v = FPX * Math.tan(deg * Math.PI / 180); ctx.beginPath(); ctx.moveTo(0, c0y + v); ctx.lineTo(CW, c0y + v); ctx.stroke(); }
+      ctx.restore();
+    }
+    if (camLayers.rings) {
+      ctx.save(); ctx.strokeStyle = C.sky; ctx.lineWidth = 1.3;
+      [0.25, 0.5, 0.75].forEach(function (r) { ctx.beginPath(); ctx.arc(c0x, c0y, r * RPX, 0, 2 * Math.PI); ctx.stroke(); });
+      ctx.fillStyle = cssv("--muted"); ctx.font = "12px system-ui, sans-serif";
+      [0.25, 0.5, 0.75].forEach(function (r) { ctx.fillText("m=" + r, c0x - r * RPX * 0.92 - 10, c0y - r * RPX * 0.39 - 4); });
+      ctx.restore();
+    }
+    if (camLayers.dead) { ctx.save(); ctx.fillStyle = C.green; ctx.globalAlpha = 0.22; ctx.beginPath(); ctx.arc(c0x, c0y, 0.05 * RPX, 0, 2 * Math.PI); ctx.fill(); ctx.restore(); }
+    // person silhouette
+    var x0 = box.cx - box.w / 2, y0 = box.cy - box.h / 2;
+    ctx.save(); ctx.fillStyle = dark ? "#9fb3c8" : "#5b6b7d";
+    ctx.beginPath(); ctx.arc(box.cx, y0 + box.h * 0.13, box.h * 0.1, 0, 2 * Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(box.cx - box.w * 0.32, y0 + box.h * 0.25, box.w * 0.64, box.h * 0.42, 14) : ctx.rect(box.cx - box.w * 0.32, y0 + box.h * 0.25, box.w * 0.64, box.h * 0.42); ctx.fill();
+    ctx.fillRect(box.cx - box.w * 0.26, y0 + box.h * 0.66, box.w * 0.2, box.h * 0.34); ctx.fillRect(box.cx + box.w * 0.06, y0 + box.h * 0.66, box.w * 0.2, box.h * 0.34);
+    ctx.restore();
+    ctx.save(); ctx.strokeStyle = C.blue; ctx.lineWidth = 2.5; ctx.strokeRect(x0, y0, box.w, box.h);
+    ctx.fillStyle = C.blue; ctx.fillRect(x0, y0 - 20, 132, 20); ctx.fillStyle = "#fff"; ctx.font = "600 13px system-ui, sans-serif"; ctx.fillText("id:7 person 0.91", x0 + 6, y0 - 6); ctx.restore();
+    var a = aim();
+    if (camLayers.split) { arrow(c0x, c0y, a.x, c0y, C.orange, 2, [6, 4]); arrow(a.x, c0y, a.x, a.y, C.orange, 2, [6, 4]); }
+    if (camLayers.vector) { arrow(c0x, c0y, a.x, a.y, C.verm, 3); }
+    ctx.save(); ctx.strokeStyle = cssv("--ink"); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(c0x - 9, c0y); ctx.lineTo(c0x + 9, c0y); ctx.moveTo(c0x, c0y - 9); ctx.lineTo(c0x, c0y + 9); ctx.stroke();
+    ctx.fillStyle = C.verm; ctx.beginPath(); ctx.arc(a.x, a.y, 5, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
+    hud();
+  }
+  function hud() {
+    var r = vec(), th = r.th * Math.PI / 180;
+    var pan = Math.atan(r.dxp / FPX) * 180 / Math.PI, tilt = Math.atan(r.dyp / FPX) * 180 / Math.PI;
+    var cells = [["magnitude m", fmt(r.m, 3)], ["angle θ", fmt(r.th, 1) + "°"], ["dx = m·cos θ (pan)", fmt(r.m * Math.cos(th), 3)], ["dy = m·sin θ (tilt)", fmt(r.m * Math.sin(th), 3)],
+                 ["pan bearing atan(u/f)", fmt(pan, 2) + "°"], ["tilt bearing atan(v/f)", fmt(tilt, 2) + "°"], ["inside dead-zone?", r.m < 0.05 ? "yes: no command" : "no: move"], ["MQTT payload", '{"magnitude": ' + fmt(r.m, 3) + ', "angle": ' + fmt(r.th, 2) + "}"]];
+    $("hud").innerHTML = cells.map(function (c, i) { return '<div' + (i === 7 ? ' style="grid-column:1/-1"' : "") + '><div class="k">' + c[0] + '</div><div class="val' + (i === 7 ? ' mono" style="font-size:14px' : "") + '">' + c[1] + "</div></div>"; }).join("");
+  }
+  (function dragging() {
+    var dragging = null;
+    function pos(e) { var r = cam.getBoundingClientRect(); return { x: (e.clientX - r.left) * CW / r.width, y: (e.clientY - r.top) * CH / r.height }; }
+    cam.tabIndex = 0;
+    cam.addEventListener("pointerdown", function (e) {
+      var p = pos(e);
+      if (Math.abs(p.x - box.cx) < box.w / 2 + 10 && Math.abs(p.y - box.cy) < box.h / 2 + 10) dragging = { dx: p.x - box.cx, dy: p.y - box.cy };
+      else { box.cx = p.x; box.cy = p.y + 0.2 * box.h; dragging = { dx: 0, dy: 0.2 * box.h }; }
+      cam.setPointerCapture(e.pointerId); cam.classList.add("drag"); clampBox(); drawCam();
+    });
+    cam.addEventListener("pointermove", function (e) { if (!dragging) return; var p = pos(e); box.cx = p.x - dragging.dx; box.cy = p.y - dragging.dy; clampBox(); drawCam(); });
+    ["pointerup", "pointercancel"].forEach(function (t) { cam.addEventListener(t, function () { dragging = null; cam.classList.remove("drag"); }); });
+    cam.addEventListener("keydown", function (e) {
+      var s = e.shiftKey ? 20 : 5, k = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+      if (k) { box.cx += k[0]; box.cy += k[1]; clampBox(); drawCam(); e.preventDefault(); }
+    });
+  })();
+  function clampBox() { box.cx = Math.max(box.w / 2, Math.min(CW - box.w / 2, box.cx)); box.cy = Math.max(box.h / 2 + 20, Math.min(CH - box.h / 2 + 60, box.cy)); }
+  $("edgeErr").textContent = fmt(K.pinhole.edge_error_deg, 2) + "° (" + fmt(K.pinhole.edge_error_pct, 1) + " %)";
+  drawCam();
+
+  // ------------------------------------------------------ 2. loop simulator
+  var KPG = K.K_per_G;
+  function kcrit(d) { return 2 * Math.sin(Math.PI / (2 * (2 * d + 1))); }
+  function simulate(Gv, d, dz, phiDeg, n) {
+    var phi = phiDeg * Math.PI / 180, psi = []; for (var i = 0; i <= d; i++) psi.push(0);
+    for (var k = 0; k < n; k++) {
+      var off = phi - psi[psi.length - 1 - d];
+      var e = Math.abs(off) < HFOV / 2 ? FPX * Math.tan(off) / RPX : 0;
+      if (Math.abs(e) < dz) e = 0;
+      psi.push(Math.max(-1.5, Math.min(1.5, psi[psi.length - 1] + Gv * e)));
+    }
+    return psi.slice(d).map(function (p) { return p * 180 / Math.PI; });
+  }
+  var S = { G: K.G_diana, d: 1, z: 0, f: 30, p: 20 };
+  // Presets snap to the slider's 0.01 step (just below the K = 0.25 critical-damping point for d = 1)
+  var presets = [["Diana's Webots bridge", K.G_diana], ["Fastest monotone (K ≈ 0.25)", Math.floor(0.25 / KPG * 100) / 100],
+                 ["Oscillatory (K ≈ 0.6)", Math.round(0.6 / KPG * 100) / 100], ["Unstable (K ≈ 1.1)", Math.round(1.1 / KPG * 100) / 100]];
+  $("presets").innerHTML = presets.map(function (p, i) { return '<button type="button" data-i="' + i + '">' + p[0] + "</button>"; }).join("");
+  $("presets").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.G = presets[+b.dataset.i][1]; S.d = 1; syncInputs(); runLoop(); });
+  var inputs = { G: ["sG", "oG", function (v) { return fmt(v, 2) + " rad"; }], d: ["sD", "oD", function (v) { return v; }], z: ["sZ", "oZ", function (v) { return fmt(v, 3); }], f: ["sF", "oF", function (v) { return v + " FPS"; }], p: ["sP", "oP", function (v) { return v + "°"; }] };
+  function syncInputs() { Object.keys(inputs).forEach(function (k) { $(inputs[k][0]).value = S[k]; $(inputs[k][1]).textContent = inputs[k][2](S[k]); }); }
+  Object.keys(inputs).forEach(function (k) { $(inputs[k][0]).addEventListener("input", function (e) { S[k] = +e.target.value; $(inputs[k][1]).textContent = inputs[k][2](S[k]); runLoop(); }); });
+  var loopC = null;
+  pills($("loopPills"), [
+    { label: "camera pan ψ", c: C.blue, layers: ["psi"] },
+    { label: "target bearing φ", c: cssv("--ink") || "#000", style: "dash", layers: ["target"] },
+    { label: "target in view", c: C.sky, layers: ["fov"] },
+    { label: "±2 % settling band", c: C.green, layers: ["band"] }
+  ], "loopChart");
+  function runLoop() {
+    var n = Math.round(S.f * 4), psi = simulate(S.G, S.d, S.z, S.p, n);
+    var Kv = S.G * KPG, kc = kcrit(S.d), half = HFOV / 2 * 180 / Math.PI;
+    loopC = chart($("loopChart"), { height: 290, x: { min: 0, max: n / S.f, label: "time (s)" }, y: { min: -10, max: Math.max(45, S.p + half + 5), label: "pan angle (deg)" }, aria: "Simulated pan response" });
+    loopC.hband("fov", S.p - half, S.p + half, C.sky, 0.12);
+    loopC.hband("band", S.p * 0.98, S.p * 1.02, C.green, 0.35);
+    loopC.hline("target", S.p, "currentColor", "3 4", "target");
+    loopC.line("psi", psi.map(function (v, i) { return [i / S.f, v]; }), C.blue, { w: 2.6 });
+    applyHidden("loopChart");
+    var settle = null; for (var i = psi.length - 1; i >= 0; i--) { if (Math.abs(psi[i] - S.p) > 0.02 * S.p) { settle = i + 1; break; } }
+    var regime, cls;
+    var lost = psi.some(function (v) { return Math.abs(S.p - v) >= half; });
+    if (Kv >= kc) { regime = "unstable (K ≥ K_crit)"; cls = "bad"; }
+    else if (S.d === 0 ? Kv <= 1 : Kv <= monoLimit(S.d)) { regime = "monotone"; cls = "ok"; }
+    else { regime = "oscillatory"; cls = "warn"; }
+    var st = (settle !== null && settle < psi.length - 1) ? fmt(settle / S.f, 2) + " s" : "not settled";
+    $("loopStatus").innerHTML = '<span>K = G·f/R = ' + fmt(Kv, 3) + '</span><span>K_crit(d = ' + S.d + ") = " + fmt(kc, 3) + '</span><span class="' + cls + '">' + regime + "</span><span>2 % settling: " + st + "</span>" + '<span>final error: ' + fmt(Math.abs(S.p - psi[psi.length - 1]), 2) + "°</span>" + (lost ? '<span class="bad">target left the FOV: loop frozen</span>' : "");
+  }
+  function monoLimit(d) {
+    // Largest K for which the dominant root of z^(d+1) - z^d + K is real and positive (no overshoot).
+    // For z in (0,1): K = z^d (1 - z), maximised at z = d / (d + 1).
+    var z = d / (d + 1); return Math.pow(z, d) * (1 - z);
+  }
+  syncInputs(); runLoop();
+
+  // ----------------------------------------------------------- videos
+  $("videos").innerHTML = D.media.map(function (m) {
+    return '<div class="card"><video controls muted playsinline preload="none" poster="' + m.poster + '" src="' + m.file + '"></video><div class="credit">' + m.credit + '</div><p class="cap" style="margin:0">' + m.caption + "</p></div>";
+  }).join("");
+
+  var ops = {}; V.operating_points.forEach(function (o) { ops[o.name] = o; });
+  var fr = T.frames, fps = T.clip_fps, tt = fr.n_det.map(function (_, i) { return i / fps; }), tmax = tt[tt.length - 1];
+  var medLen = T.median_track_len_frames / fps;
+
+  function renderResults() {
+  // ----------------------------------------------------------- PR + conf
+  $("prCap").textContent = "YOLOv8n on coco128 (" + V.n_images_with_person + " images with people, " + V.n_person_labels + " labelled people). AP50 = " + fmt(V.ap50_ultralytics, 3) + " (Ultralytics) and " + fmt(V.ap50_independent, 3) + " (independent recomputation).";
+  var prC;
+  pills($("prPills"), [
+    { label: "AP50 area", c: C.sky, layers: ["area"] },
+    { label: "precision-recall curve", c: C.blue, layers: ["curve"] },
+    { label: "track gate 0.25", c: C.orange, style: "dot", layers: ["op0"] },
+    { label: "accept 0.50", c: C.verm, style: "dot", layers: ["op1"] },
+    { label: "best F1 " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dot", layers: ["op2"] }
+  ], "prChart");
+  prC = chart($("prChart"), { x: { min: 0, max: 1, label: "recall" }, y: { min: 0, max: 1.02, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "precision" }, aria: "Precision-recall curve" });
+  var envPts = V.pr.recall.map(function (r, i) { return [r, V.pr.envelope[i]]; });
+  prC.area("area", envPts, C.sky, 0.28);
+  prC.line("curve", V.pr.recall.map(function (r, i) { return [r, V.pr.precision[i]]; }), C.blue, { w: 2 });
+  [["op0", "track gate (conf/2)", C.orange], ["op1", "accept threshold", C.verm], ["op2", "best F1", C.green]].forEach(function (o) {
+    var p = ops[o[1]]; prC.dots(o[0], [[p.recall, p.precision]], o[2], 6.5); el("circle", { cx: prC.sx(p.recall), cy: prC.sy(p.precision), r: 6.5, fill: "none", stroke: "#000", "stroke-width": 0.8 }, prC.layers[o[0]]);
+  });
+
+  var cfC, cs = V.conf_sweep;
+  pills($("cfPills"), [
+    { label: "precision", c: C.blue, layers: ["p"] }, { label: "recall", c: C.orange, layers: ["r"] }, { label: "F1", c: C.green, layers: ["f"] },
+    { label: "track gate 0.25", c: C.orange, style: "dash", layers: ["v0"] }, { label: "accept 0.50", c: C.verm, style: "dash", layers: ["v1"] }, { label: "best F1 " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dash", layers: ["v2"] }
+  ], "cfChart");
+  cfC = chart($("cfChart"), { x: { min: 0, max: 0.95, label: "confidence threshold" }, y: { min: 0, max: 1.02, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "score" }, aria: "Precision, recall and F1 versus confidence" });
+  cfC.line("p", cs.conf.map(function (c, i) { return [c, cs.precision[i]]; }), C.blue);
+  cfC.line("r", cs.conf.map(function (c, i) { return [c, cs.recall[i]]; }), C.orange);
+  cfC.line("f", cs.conf.map(function (c, i) { return [c, cs.f1[i]]; }), C.green, { w: 2.8 });
+  cfC.vline("v0", ops["track gate (conf/2)"].conf, C.orange); cfC.vline("v1", ops["accept threshold"].conf, C.verm); cfC.vline("v2", ops["best F1"].conf, C.green);
+
+  // ----------------------------------------------------------- tracking
+  var cntC;
+  pills($("cntPills"), [
+    { label: "detections (conf ≥ 0.25)", c: C.blue, layers: ["det"] },
+    { label: "accepted (conf ≥ 0.50)", c: C.orange, layers: ["acc"] },
+    { label: "pedestrians in the world (6)", c: C.verm, style: "dash", layers: ["gt"] }
+  ], "cntChart");
+  cntC = chart($("cntChart"), { height: 260, x: { min: 0, max: tmax, label: "clip time (s)" }, y: { min: 0, max: 7, ticks: [0, 1, 2, 3, 4, 5, 6, 7], label: "people per frame" }, aria: "People detected per frame" });
+  cntC.step("det", tt, fr.n_det, C.blue, 1.3); cntC.step("acc", tt, fr.n_accept, C.orange, 1.3); cntC.hline("gt", T.gt_pedestrians, C.verm);
+
+  $("rasterCap").innerHTML = "<b>" + T.unique_ids + " unique track IDs for " + T.gt_pedestrians + " pedestrians (×" + fmt(T.id_inflation, 1) + ").</b> Median track life " + fmt(medLen, 2) + " s, mean " + fmt(T.mean_track_len_frames / fps, 2) + " s.";
+  var rC = chart($("rasterChart"), { height: 340, x: { min: 0, max: tmax, label: "clip time (s)" }, y: { min: -1, max: T.tracks.length, ticks: niceTicks(0, T.tracks.length, 6), label: "track (by first appearance)" }, aria: "Track lifetime raster" });
+  T.tracks.forEach(function (tr, i) { rC.seg("bars", tr.start / fps, tr.end / fps, i, CYCLE[tr.id % CYCLE.length], 3.2); });
+
+  var vecC;
+  pills($("vecPills"), [{ label: "magnitude m", c: C.green, layers: ["m"] }, { label: "angle θ (right axis)", c: C.purple, style: "dot", layers: ["a"] }], "vecChart");
+  vecC = chart($("vecChart"), { x: { min: 0, max: tmax, label: "clip time (s)" }, y: { min: 0, max: 1, label: "magnitude m" }, y2: { min: -180, max: 180, ticks: [-180, -90, 0, 90, 180], label: "angle θ (deg)" }, aria: "Movement vector over time" });
+  vecC.line("m", fr.mag.map(function (v, i) { return [tt[i], v]; }), C.green, { w: 1.6 });
+  vecC.dots("a", fr.ang.map(function (v, i) { return [tt[i], v]; }).filter(function (_, i) { return i % 2 === 0; }), C.purple, 1.4, { y2: true });
+
+  $("msCap").textContent = "Median " + fmt(T.median_ms, 1) + " ms per frame (" + Math.round(T.fps) + " FPS) on the " + D.meta.chip + " GPU (MPS), 640-px input.";
+  var msC;
+  pills($("msPills"), [{ label: "processing time", c: C.sky, layers: ["ms"] }, { label: "median", c: C.blue, layers: ["med"] }, { label: "30 FPS budget", c: C.verm, style: "dash", layers: ["bud"] }], "msChart");
+  var msMax = Math.max(40, Math.min(60, Math.max.apply(null, fr.ms) * 1.05));
+  msC = chart($("msChart"), { x: { min: 0, max: tmax, label: "clip time (s)" }, y: { min: 0, max: msMax, label: "ms per frame" }, aria: "Processing time per frame" });
+  msC.line("ms", fr.ms.map(function (v, i) { return [tt[i], Math.min(v, msMax)]; }), C.sky, { w: 1.1 });
+  msC.hline("med", T.median_ms, C.blue, "none"); msC.hline("bud", 1000 / 30, C.verm);
+
+  }
+  renderResults();
+
+  // ----------------------------------------------------------- findings
+  var acc = ops["accept threshold"], gate = ops["track gate (conf/2)"], best = ops["best F1"];
+  var cpuFace = L.rows.filter(function (r) { return r.stage === "face_detect_per_crop" && r.device === "cpu"; })[0];
+  var gpuFace = L.rows.filter(function (r) { return r.stage === "face_detect_per_crop" && r.device !== "cpu"; })[0];
+  var cpu3 = L.amortized.filter(function (r) { return r.device === "cpu" && r.people === 3 && r.interval === 5; })[0];
+  var half16 = L.rows.filter(function (r) { return r.stage === "person_track" && r.device !== "cpu" && r.imgsz === 640 && r.half; })[0];
+  var ids = G.rows.map(function (r) { return r.unique_ids; });
+  var f = [
+    "<b>Detector.</b> YOLOv8n reaches person AP50 = " + fmt(V.ap50_ultralytics, 3) + " on coco128. The tracker's internal gate (0.25) gives F1 = " + fmt(gate.f1, 3) + ", essentially the optimum (" + fmt(best.f1, 3) + " at " + fmt(best.conf, 2) + "). The 0.50 \"Accepted\" threshold in the CSV log keeps precision at " + fmt(acc.precision, 2) + " but recall drops to " + fmt(acc.recall, 2) + ": about half of the real people are logged as \"Rejected\".",
+    "<b>Identity is the weak link, not detection speed.</b> On the simulation clip the tracker creates " + T.unique_ids + " IDs for " + T.gt_pedestrians + " pedestrians and the median track lives only " + fmt(medLen, 2) + " s. Because names and voice announcements are keyed by track ID, the recogniser re-runs and may re-announce each fragment.",
+    "<b>It is structural.</b> Swapping BoT-SORT for ByteTrack, lowering the gate to 0.1 or raising the input to 960 px keeps the count between " + Math.min.apply(null, ids) + " and " + Math.max.apply(null, ids) + ". Fragmentation comes from detection gaps (occlusion, distance), so the next step is appearance re-identification (BoT-SORT ReID or face embeddings as the identity key), not tracker tuning.",
+    "<b>Real-time budget.</b> Person tracking takes " + fmt(gpu640.median_ms, 1) + " ms on the M5 GPU and " + fmt(cpu640.median_ms, 1) + " ms on its CPU at 640 px; fp16 brings nothing on MPS (" + fmt(half16 ? half16.median_ms : NaN, 1) + " ms). The face detector costs " + fmt(gpuFace.median_ms, 1) + " ms per person on the GPU but " + fmt(cpuFace.median_ms, 1) + " ms on the CPU, so on CPU with three people and N = 5 the pipeline falls to " + fmt(cpu3.fps, 1) + " FPS, below a 30 FPS camera.",
+    "<b>Control loop.</b> Diana's Webots gain (K_SERVO = 0.05 rad) gives a loop gain K = " + fmt(K.K_diana, 3) + ": about " + Math.round(K.margin_d1) + "× below the one-frame-delay stability limit, monotone, settling in ≈ " + Math.round(K.settling_frames_2pct_d0) + " frames (" + fmt(K.settling_frames_2pct_d0 / 30, 1) + " s at 30 FPS). Safe but slow: K = 0.25 is the fastest gain without overshoot for d = 1 (about 3× quicker). Because the pinhole measurement uses tan, the local gain is " + fmt((K.sec2_gain_factor["20"] - 1) * 100, 0) + " % higher at a 20° offset: keep a margin.",
+    "<b>Caching has a cost.</b> Re-detecting faces every 5th frame saves compute but draws stale boxes while people move (diagnostic frame above), up to 5 frames late."
+  ];
+  $("findings").innerHTML = f.map(function (s) { return "<li>" + s + "</li>"; }).join("");
+
+  function renderBeyond() {
+  // ----------------------------------------------------------- beyond: tracker grid
+  var cfgs = [[0.1, 640], [0.1, 960], [0.25, 640], [0.25, 960]];
+  function gridRow(tr, c, s) { return G.rows.filter(function (r) { return r.tracker === tr && Math.abs(r.conf - c) < 1e-6 && r.imgsz === s; })[0]; }
+  var cats = cfgs.map(function (c) { return "conf " + c[0] + "\n" + c[1] + " px"; });
+  legend($("tgLegend"), [{ label: "BoT-SORT", c: C.blue, style: "sq" }, { label: "ByteTrack", c: C.orange, style: "sq" }, { label: "pedestrians (6)", c: C.verm, style: "dash" }]);
+  var maxIds = Math.max.apply(null, G.rows.map(function (r) { return r.unique_ids; }));
+  var tgC = chart($("tgChart"), { height: 300, margin: { b: 52 }, x: { band: true, cats: cats, label: "" }, y: { min: 0, max: Math.ceil(maxIds * 1.15 / 10) * 10, label: "unique track IDs" }, aria: "Unique track IDs per configuration" });
+  var bw = tgC.sx.bw * 0.34;
+  cfgs.forEach(function (c, i) {
+    [["botsort", C.blue, -bw], ["bytetrack", C.orange, 0]].forEach(function (t) {
+      var r = gridRow(t[0], c[0], c[1]); tgC.bar("b", i, t[2], bw, r.unique_ids, t[1]);
+      tgC.text("lab", tgC.sx(i) + t[2] + bw / 2, tgC.sy(r.unique_ids) - 5, r.unique_ids, { size: 11 });
+    });
+  });
+  tgC.hline("gt", T.gt_pedestrians, C.verm);
+  legend($("tlLegend"), [{ label: "BoT-SORT", c: C.blue, style: "sq" }, { label: "ByteTrack", c: C.orange, style: "sq" }]);
+  var maxLen = Math.max.apply(null, G.rows.map(function (r) { return r.mean_track_len_frames / r.clip_fps; }));
+  var tlC = chart($("tlChart"), { height: 300, margin: { b: 52 }, x: { band: true, cats: cats, label: "" }, y: { min: 0, max: Math.ceil(maxLen * 1.35 * 2) / 2, label: "mean track lifetime (s)" }, aria: "Mean track lifetime per configuration" });
+  cfgs.forEach(function (c, i) {
+    [["botsort", C.blue, -bw], ["bytetrack", C.orange, 0]].forEach(function (t) {
+      var r = gridRow(t[0], c[0], c[1]), v = r.mean_track_len_frames / r.clip_fps; tlC.bar("b", i, t[2], bw, v, t[1]);
+      if (bw >= 30) {   // room for on-bar labels; otherwise the FPS line below the chart carries them
+        tlC.text("lab", tlC.sx(i) + t[2] + bw / 2, tlC.sy(v) - 21, Math.round(r.fps), { size: 10.5 });
+        tlC.text("lab", tlC.sx(i) + t[2] + bw / 2, tlC.sy(v) - 5, "FPS", { size: 9.5 });
+      }
+    });
+  });
+
+  $("tlFps").textContent = bw >= 30 ? "" : "Tracking FPS per configuration (left to right): BoT-SORT " +
+    cfgs.map(function (c) { return Math.round(gridRow("botsort", c[0], c[1]).fps); }).join(" / ") + "; ByteTrack " +
+    cfgs.map(function (c) { return Math.round(gridRow("bytetrack", c[0], c[1]).fps); }).join(" / ") + ".";
+
+  // ----------------------------------------------------------- beyond: latency
+  var tr = L.rows.filter(function (r) { return r.stage === "person_track"; });
+  legend($("latLegend"), [{ label: "CPU fp32", c: C.orange, style: "sq" }, { label: "GPU fp32", c: C.blue, style: "sq" }, { label: "GPU fp16", c: C.green, style: "sq" }, { label: "30 FPS budget", c: C.verm, style: "dash" }]);
+  var latC = chart($("latChart"), { height: 310, margin: { b: 64 }, x: { band: true, cats: tr.map(function (r) { return r.device.toUpperCase() + "\n" + r.imgsz + (r.half ? "\nfp16" : ""); }), label: "" }, y: { min: 0, max: 40, label: "ms per frame" }, aria: "Tracking latency by configuration" });
+  var lbw = latC.sx.bw * 0.62;
+  tr.forEach(function (r, i) {
+    var col = r.device === "cpu" ? C.orange : (r.half ? C.green : C.blue);
+    latC.bar("b", i, -lbw / 2, lbw, r.median_ms, col);
+    el("line", { x1: latC.sx(i), x2: latC.sx(i), y1: latC.sy(r.median_ms), y2: latC.sy(r.p90_ms), stroke: "currentColor", "stroke-width": 1.2, style: "color:var(--ink)" }, latC.layer("b"));
+    el("line", { x1: latC.sx(i) - 5, x2: latC.sx(i) + 5, y1: latC.sy(r.p90_ms), y2: latC.sy(r.p90_ms), stroke: "currentColor", "stroke-width": 1.2, style: "color:var(--ink)" }, latC.layer("b"));
+    latC.text("lab", latC.sx(i), latC.sy(r.p90_ms) - 6, Math.round(1000 / r.median_ms), { size: 11 });
+  });
+  latC.hline("bud", 1000 / 30, C.verm);
+
+  var amC, devs = L.devices;
+  var amItems = []; devs.forEach(function (d) { [1, 3].forEach(function (p) { amItems.push({ label: d.toUpperCase() + ", " + p + (p === 1 ? " person" : " people"), c: p === 1 ? C.blue : C.orange, style: d === "cpu" ? "" : "dash", layers: [d + p] }); }); });
+  amItems.push({ label: "30 FPS camera", c: C.verm, style: "dash", layers: ["bud"] });
+  pills($("amPills"), amItems, "amChart");
+  var amMax = Math.ceil(Math.max.apply(null, L.amortized.map(function (r) { return r.fps; })) / 10) * 10 + 10;
+  amC = chart($("amChart"), { height: 300, x: { min: 1, max: 10, ticks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], label: "face-detector interval N (frames)" }, y: { min: 0, max: amMax, label: "model-limited FPS" }, aria: "Pipeline FPS versus face interval" });
+  devs.forEach(function (d) { [1, 3].forEach(function (p) {
+    var pts = L.amortized.filter(function (r) { return r.device === d && r.people === p; }).map(function (r) { return [r.interval, r.fps]; });
+    amC.line(d + p, pts, p === 1 ? C.blue : C.orange, { w: 2, dash: d === "cpu" ? "" : "7 4" }); amC.dots(d + p, pts, p === 1 ? C.blue : C.orange, 3);
+  }); });
+  amC.hline("bud", 30, C.verm); el("line", { x1: amC.sx(5), x2: amC.sx(5), y1: amC.m.t, y2: amC.m.t + amC.ph, stroke: "var(--faint)", style: "stroke:var(--faint)", "stroke-dasharray": "2 4", "stroke-width": 1.4 }, amC.layer("n5"));
+
+  // ----------------------------------------------------------- beyond: control
+  var stC, cols = [C.blue, C.green, C.orange, C.verm];
+  var stItems = K.step.series.map(function (s, i) { return { label: s.label + ", K = " + fmt(s.K, 2), c: cols[i], layers: ["s" + i] }; });
+  stItems.push({ label: "target in view", c: C.sky, layers: ["fov"] });
+  pills($("stPills"), stItems, "stChart");
+  var halfDeg = HFOV / 2 * 180 / Math.PI;
+  stC = chart($("stChart"), { height: 300, x: { min: 0, max: 80, label: "vision frames processed" }, y: { min: -30, max: 95, ticks: [-20, 0, 20, 40, 60, 80], label: "pan angle ψ (deg)" }, aria: "Step responses" });
+  stC.hband("fov", K.step.target_deg - halfDeg, K.step.target_deg + halfDeg, C.sky, 0.12);
+  stC.hline("tgt", K.step.target_deg, "currentColor", "3 4", "target");
+  K.step.series.forEach(function (s, i) { stC.line("s" + i, s.psi_deg.map(function (v, k) { return [k, v]; }), cols[i], { w: i === 0 ? 3 : 1.8 }); });
+
+  var sbC;
+  pills($("sbPills"), [
+    { label: "closed form", c: C.green, layers: ["cf", "fill"] }, { label: "polynomial roots", c: C.blue, style: "dot", layers: ["roots"] },
+    { label: "simulated loop", c: C.verm, style: "dot", layers: ["sim"] }, { label: "Diana's gain K = " + fmt(K.K_diana, 3), c: "#64748b", style: "dash", layers: ["diana"] }
+  ], "sbChart");
+  sbC = chart($("sbChart"), { height: 300, x: { min: -0.2, max: 6.2, ticks: [0, 1, 2, 3, 4, 5, 6], label: "loop delay d (frames)" }, y: { min: 0, max: 2.15, ticks: [0, 0.5, 1, 1.5, 2], label: "critical loop gain K" }, aria: "Stability limit" });
+  var stb = K.stability;
+  sbC.area("fill", stb.map(function (s) { return [s.delay, s.K_formula]; }), C.green, 0.13);
+  sbC.line("cf", stb.map(function (s) { return [s.delay, s.K_formula]; }), C.green, { w: 2.4 });
+  sbC.dots("roots", stb.map(function (s) { return [s.delay, s.K_roots]; }), C.blue, 6.5, { hollow: true });
+  sbC.cross("sim", stb.map(function (s) { return [s.delay, s.K_sim]; }), C.verm, 4.5);
+  sbC.hline("diana", K.K_diana, "#64748b");
+
+  var phC, P = K.pinhole;
+  pills($("phPills"), [{ label: "true bearing atan(u/f)", c: C.blue, layers: ["t"] }, { label: "small-angle model u/f", c: C.orange, style: "dash", layers: ["l"] }, { label: "error", c: C.orange, layers: ["e"] }], "phChart");
+  phC = chart($("phChart"), { height: 280, x: { min: 0, max: 320, label: "horizontal pixel offset u from the centre (px)" }, y: { min: 0, max: 30, label: "bearing (deg)" }, aria: "Pinhole check" });
+  var poly = P.u_px.map(function (u, i) { return [u, P.linear_deg[i]]; }).concat(P.u_px.slice().reverse().map(function (u, i) { var j = P.u_px.length - 1 - i; return [u, P.true_deg[j]]; }));
+  el("path", { d: "M" + poly.map(function (p) { return phC.sx(p[0]).toFixed(1) + "," + phC.sy(p[1]).toFixed(1); }).join("L") + "Z", fill: C.orange, "fill-opacity": 0.18 }, phC.layer("e"));
+  phC.line("t", P.u_px.map(function (u, i) { return [u, P.true_deg[i]]; }), C.blue, { w: 2.4 });
+  phC.line("l", P.u_px.map(function (u, i) { return [u, P.linear_deg[i]]; }), C.orange, { w: 2.4, dash: "8 5" });
+
+  }
+  renderBeyond();
+  var resizeT = null, lastW = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (window.innerWidth === lastW) return;
+    lastW = window.innerWidth; clearTimeout(resizeT);
+    resizeT = setTimeout(function () { renderResults(); renderBeyond(); runLoop(); }, 150);
+  });
+
+  // ----------------------------------------------------------- verification table
+  $("checks").innerHTML = D.sanity_checks.map(function (s) {
+    return "<tr><td>" + s.name + '</td><td class="num">' + s.value + (s.unit ? " " + s.unit : "") + '</td><td class="num">' + s.expected + '</td><td class="num">' + s.tolerance + '</td><td class="' + (s.pass ? "pass" : "fail") + '">' + (s.pass ? "✓ pass" : "✗ fail") + "</td></tr>";
+  }).join("");
+  $("metaLine").textContent = "Generated " + D.meta.generated.replace("T", " ") + " on " + D.meta.chip + " · Python " + D.meta.python + " · Ultralytics " + D.meta.ultralytics + " · PyTorch " + D.meta.torch + " · OpenCV " + D.meta.opencv + ".";
+})();
+</script>
+</body>
+</html>
