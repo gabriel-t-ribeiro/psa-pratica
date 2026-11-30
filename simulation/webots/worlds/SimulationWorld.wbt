@@ -1,0 +1,456 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/floors/protos/Floor.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/Parquetry.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Wall.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairsRail.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/stairs/protos/StraightStairs.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/VarnishedPine.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Window.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/apartment_structure/protos/Ceiling.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/living_room_furniture/protos/Armchair.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/living_room_furniture/protos/Sofa.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/tables/protos/Table.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/mirror/protos/Mirror.proto"
+EXTERNPROTO "../protos/Pedestrian.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/Roughcast.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/plants/protos/PottedTree.proto"
+
+WorldInfo {
+  FPS 30
+}
+Viewpoint {
+  orientation 0.06920921644410791 0.5550389116390949 -0.8289402215634619 0.9123775850151912
+  position -18.51035102427277 18.2518592684217 14.749277162162498
+}
+Background {
+  skyColor [
+    0.501961 0.72549 1
+    0 0 0
+    0 0 0
+    0 0 0
+    0 0 0
+    0 0 0
+  ]
+}
+DirectionalLight {
+  direction 0 -1 0
+}
+DEF Building Group {
+  children [
+    Floor {
+      name "1st floor"
+      size 20 15
+      appearance Parquetry {
+        type "light strip"
+      }
+    }
+    Wall {
+      translation 4 -2.07 0
+      name "wall(5)"
+      size 0.2 0.78 2.5
+    }
+    Window {
+      translation 4 -3.7 0
+      size 0.2 2.5 2.5
+      bottomWallHeight 0.9
+      windowHeight 1.1
+      windowSillSize 0 0
+    }
+    Window {
+      translation 4 -3.7 0
+      name "window(1)"
+      size 0.2 2.5 2.5
+      bottomWallHeight 0.9
+      windowHeight 1.1
+      windowSillSize 0 0
+    }
+    Window {
+      translation 4 1.54 0
+      name "window(2)"
+      size 0.2 2.5 2.5
+      bottomWallHeight 0.9
+      windowHeight 1.1
+      windowSillSize 0 0
+    }
+    Wall {
+      translation 4 5.15 0
+      name "wall(4)"
+      size 0.2 4.7 2.5
+    }
+    Wall {
+      translation 4 -0.1 0
+      name "wall(6)"
+      size 0.2 0.8 2.5
+    }
+    Wall {
+      translation 4 -6.2 0
+      name "wall(3)"
+      size 0.2 2.5 2.5
+    }
+    Wall {
+      translation 4 -1.1 2
+      name "wall(2)"
+      size 0.2 1.2 0.5
+    }
+    StraightStairsRail {
+      translation 4 7.5 2.5
+      rotation 0 0 1 -1.5707996938995747
+      run 13.6
+      rise 0
+      newelHeight 1.19
+      balusterHeight 1
+      nBalusters 30
+    }
+    StraightStairs {
+      translation -1.7 -6.8 0
+      stepSize 0.6 1.27 0.03
+      stepRise 0.25
+      nSteps 10
+      leftRail [
+        StraightStairsRail {
+          run 6
+          rise 2.5
+        }
+      ]
+      rightRail []
+    }
+    Wall {
+      translation 0 -7.5 0
+      rotation 0 0 1 1.5708003061004252
+      name "wall(1)"
+      size 0.2 20 5
+      appearance Roughcast {
+        colorOverride 0.8 0.8 0.8
+        textureTransform TextureTransform {
+          scale 2.4 1
+        }
+      }
+    }
+    Wall {
+      translation 10 0 0
+      size 0.2 15 5
+      appearance Roughcast {
+        colorOverride 0.8 0.8 0.8
+        textureTransform TextureTransform {
+          scale 2.4 1
+        }
+      }
+    }
+    Floor {
+      translation 7 0 2.5
+      name "2nd floor"
+      size 6 15
+      appearance Parquetry {
+        type "light strip"
+      }
+    }
+    Ceiling {
+      translation 7 0 2.5
+      size 6 15
+    }
+    Solid {
+      translation -10 0 0
+      children [
+        Solid {
+          translation 0 0 2.5
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.8 0.8 0.8
+                transparency 1
+                roughness 1
+                metalness 0
+                normalMap ImageTexture {
+                  url [
+                    "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/textures/roughcast/roughcast_normal.jpg"
+                  ]
+                }
+                textureTransform TextureTransform {
+                  scale 2.4 1
+                }
+              }
+              geometry Box {
+                size 0.2 15 5
+              }
+            }
+          ]
+          boundingObject Box {
+            size 0.2 15 5
+          }
+        }
+      ]
+      name "wall_1"
+      model "wall"
+    }
+    Solid {
+      translation 2 7.5 0
+      rotation 0 0 1 1.5707996938995747
+      children [
+        Solid {
+          translation 0 0 2.5
+          children [
+            Shape {
+              appearance PBRAppearance {
+                baseColor 0.8 0.8 0.8
+                transparency 1
+                roughness 1
+                metalness 0
+                normalMap ImageTexture {
+                  url [
+                    "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/appearances/protos/textures/roughcast/roughcast_normal.jpg"
+                  ]
+                }
+                textureTransform TextureTransform {
+                  scale 2.4 1
+                }
+              }
+              geometry Box {
+                size 0.2 16.2 5
+              }
+            }
+          ]
+          boundingObject Box {
+            size 0.2 20 5
+          }
+        }
+      ]
+      name "wall_2"
+      model "wall"
+    }
+  ]
+}
+DEF Forniture Group {
+  children [
+    PottedTree {
+      translation -9.26 -6.89 0
+    }
+    Mirror {
+      translation -7 -7.37 1
+      rotation 1.0171504044775673e-08 0.7071072811865696 0.7071062811861719 3.14159
+      fieldOfView 0.7
+      width 1.5
+      height 1
+      frameThickness 0.03
+    }
+    Table {
+      translation -0.23 4.5 0
+      rotation 0 0 1 1.5707996938995747
+      size 1 1.8 0.6
+      trayAppearance VarnishedPine {
+        colorOverride 1 1 1
+        textureTransform TextureTransform {
+          scale 10 10
+        }
+      }
+      legAppearance VarnishedPine {
+        colorOverride 1 1 1
+        textureTransform TextureTransform {
+          scale 4 5
+        }
+      }
+    }
+    Sofa {
+      translation -0.34 6.5 0
+      rotation 0 0 1 -1.5707950010791611
+      color 0.306 0.255 0.302
+    }
+    Armchair {
+      translation 2.6 4.5 0
+      rotation 0 0 1 3.141592653589793
+      color 0.306 0.255 0.302
+    }
+  ]
+}
+Solid {
+  translation -3.5 -6.8 1.29
+  rotation 0 1 0 -0.3926996938995747
+  children [
+    Shape {
+      appearance PBRAppearance {
+        transparency 1
+      }
+      geometry Box {
+        size 6.5 1.6 0.01
+      }
+    }
+  ]
+  boundingObject Box {
+    size 6.5 1.6 0.01
+  }
+}
+Pedestrian {
+  translation -8.57 0 1.25
+  name "pedestre_green"
+  controller "record_pedestrian"
+  controllerArgs [
+    ""
+  ]
+  enableBoundingObject TRUE
+  rightLegAngle -0.56
+  rightLowerLegAngle 0.84
+  leftLegAngle -0.55
+  leftLowerLegAngle 1.4
+  leftFootAngle 0.07
+  rightArmAngle 0.52
+  rightLowerArmAngle -0.47
+  leftArmAngle -0.52
+  leftHandAngle 0.12
+  headAngle 0.18
+}
+Pedestrian {
+  name "pedestrian_stairs"
+  controller "trajectory_A"
+  controllerArgs [
+    ""
+  ]
+  shirtColor 0.666667 0 1
+  pantsColor 0 0 0
+  shoesColor 1 1 1
+  skinColor 1 0.678431 0.619608
+}
+Pedestrian {
+  translation 0 -1.12 1.27
+  name "pedestrian_mirror"
+  controller "trajectory_B"
+  controllerArgs [
+    ""
+  ]
+  shirtColor 0 0 1
+  pantsColor 0.172549 0.180392 0.360784
+  shoesColor 0 0 0
+  skinColor 0.913725 0.666667 0.541176
+}
+Pedestrian {
+  translation 0 1.41 1.27
+  name "pedestrian_room"
+  controller "trajectory_C"
+  controllerArgs [
+    ""
+  ]
+  shirtColor 0.666667 1 1
+  pantsColor 0 0 0
+}
+Pedestrian {
+  translation 0 2.45 1.27
+  name "pedestrian_sit"
+  controller "trajectory_D"
+  controllerArgs [
+    ""
+  ]
+  shirtColor 0 0 0
+  pantsColor 1 0.909804 0.780392
+  shoesColor 0 0 0
+  skinColor 0.839216 0.627451 0.588235
+}
+Pedestrian {
+  translation -2.68 0 1.27
+  name "pedestrian_box"
+  controller "trajectory_box"
+  controllerArgs [
+    ""
+  ]
+}
+Robot {
+  translation -2.2 0 1.29
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.509804 0.133333 0.133333
+      }
+      geometry Box {
+        size 0.5 0.5 0.4
+      }
+    }
+  ]
+  name "box"
+  controller "box_controller"
+  controllerArgs [
+    ""
+  ]
+  supervisor TRUE
+}
+Robot {
+  translation -9.5 6 0.12
+  children [
+    DEF Pan HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+      }
+      device [
+        RotationalMotor {
+          name "pan_motor"
+        }
+      ]
+      endPoint Solid {
+        translation 0.02 0.03 0.87
+        children [
+          DEF Tilt HingeJoint {
+            jointParameters HingeJointParameters {
+              axis 0 1 0
+            }
+            device [
+              RotationalMotor {
+                name "tilt_motor"
+              }
+            ]
+            endPoint Solid {
+              translation 0 0 0.02
+              rotation 0 1 0 0
+              children [
+                Camera {
+                  children [
+                    Transform {
+                      translation 0.07 -0.08 0.07
+                      rotation 0 0 1 1.5708003061004252
+                      scale 0.01 0.01 0.01
+                      children [
+                        CadShape {
+                          url [
+                            "../RGB sensor/RGB sensor.obj"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                  fieldOfView 0.9
+                  width 640
+                  height 480
+                }
+                Shape {
+                  appearance PBRAppearance {
+                    baseColor 0.454902 0.454902 0.454902
+                  }
+                  geometry Box {
+                    size 0.05 0.08 0.06
+                  }
+                }
+              ]
+            }
+          }
+          Shape {
+            appearance PBRAppearance {
+              baseColor 0.152941 0.152941 0.152941
+            }
+            geometry Box {
+              size 0.09 0.06 0.06
+            }
+          }
+        ]
+      }
+    }
+    DEF Tripé Transform {
+      rotation 1 0 0 1.5707996938995747
+      scale 0.03 0.03 0.03
+      children [
+        CadShape {
+          url [
+            "../54-tripod_21/tripod.obj"
+          ]
+        }
+      ]
+    }
+  ]
+  name "Camera"
+  controller "send_images"
+}

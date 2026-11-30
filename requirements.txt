@@ -1,0 +1,17 @@
+# Runtime: vision pipeline (visao/)
+# Tested on Python 3.12 / macOS (Apple M-series, MPS) with the versions noted on the right.
+ultralytics>=8.3          # tested 8.4.223 (YOLOv8 detection + BoT-SORT/ByteTrack tracking)
+lap>=0.5                  # tested 0.5.14 (assignment solver for the trackers)
+torch>=2.2                # tested 2.15.0 (MPS / CUDA / CPU backends)
+opencv-python>=4.9        # tested 5.1.0
+numpy>=1.26               # tested 2.5.5
+paho-mqtt>=2.0            # tested 2.2.0 (uses CallbackAPIVersion.VERSION2)
+pyttsx3>=2.90             # tested 2.99 (spoken announcements)
+
+# Optional: face recognition (the tracker runs without it and prints a notice)
+deepface>=0.0.93          # tested 0.0.105 (SFace embeddings)
+tf-keras>=2.16            # required by deepface on TensorFlow >= 2.16
+
+# Figures, benchmarks and tests (scripts/, tests/)
+matplotlib>=3.8           # tested 3.11.2
+pytest>=8.0
