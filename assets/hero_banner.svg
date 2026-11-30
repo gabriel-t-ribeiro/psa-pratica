@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img"
+     aria-label="PSA AI surveillance camera: person AP50 0.763, 94 FPS tracking, 68 track IDs for 6 pedestrians">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <style>
+      .t { font: 700 40px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#f8fafc; }
+      .s { font: 400 18px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#94a3b8; }
+      .tag { font: 600 13px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#56B4E9; letter-spacing:2px; }
+      .kpi { font: 700 34px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#f8fafc; }
+      .lab { font: 600 15px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#E69F00; }
+      .sub { font: 400 12.5px 'Inter','Segoe UI',Helvetica,Arial,sans-serif; fill:#94a3b8; }
+    </style>
+  </defs>
+  <rect width="1200" height="400" fill="url(#bg)"/>
+  <g opacity="0.16" stroke="#56B4E9" fill="none">
+    <rect x="905" y="40" width="120" height="170" rx="4"/><rect x="1045" y="70" width="95" height="140" rx="4"/>
+    <line x1="1000" y1="110" x2="1092" y2="125"/><circle cx="1000" cy="110" r="5" fill="#56B4E9"/>
+  </g>
+  <text x="60" y="72" class="tag">UNIVERSITY OF AVEIRO · PROJECT IN AUTOMATION SYSTEMS · 2026</text>
+  <text x="60" y="128" class="t">AI-Powered Surveillance Camera</text>
+  <text x="60" y="166" class="s">YOLOv8 person tracking · face recognition · MQTT · Webots simulation · pan-tilt actuation</text>
+  <text x="60" y="198" class="s">Gabriel Ribeiro (vision) · Diana Baldaia (simulation) · Rita Matias (pan-tilt hardware)</text>
+  
+  <g transform="translate(60,238)">
+    <rect width="255" height="112" rx="14" fill="#1e293b" stroke="#334155"/>
+    <text x="20" y="52" class="kpi">0.763</text>
+    <text x="20" y="79" class="lab">person AP50</text>
+    <text x="20" y="98" class="sub">YOLOv8n · coco128</text>
+  </g>
+  <g transform="translate(335,238)">
+    <rect width="255" height="112" rx="14" fill="#1e293b" stroke="#334155"/>
+    <text x="20" y="52" class="kpi">94</text>
+    <text x="20" y="79" class="lab">tracking FPS</text>
+    <text x="20" y="98" class="sub">Apple M5 · MPS · 640 px</text>
+  </g>
+  <g transform="translate(610,238)">
+    <rect width="255" height="112" rx="14" fill="#1e293b" stroke="#334155"/>
+    <text x="20" y="52" class="kpi">68 / 6</text>
+    <text x="20" y="79" class="lab">track IDs / pedestrians</text>
+    <text x="20" y="98" class="sub">Webots loft clip</text>
+  </g>
+  <g transform="translate(885,238)">
+    <rect width="255" height="112" rx="14" fill="#1e293b" stroke="#334155"/>
+    <text x="20" y="52" class="kpi">×12</text>
+    <text x="20" y="79" class="lab">pan-tilt gain margin</text>
+    <text x="20" y="98" class="sub">vs. stability limit</text>
+  </g>
+</svg>
