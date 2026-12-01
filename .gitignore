@@ -329,3 +329,6 @@ surveillance_data.csv
 runs/
 datasets/
 *.pkl
+
+# Local editor/agent settings
+.claude/

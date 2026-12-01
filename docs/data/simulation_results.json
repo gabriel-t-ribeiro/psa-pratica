@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generated": "2026-11-30T22:50:01",
+  "generated": "2026-12-01T11:04:59",
   "python": "3.12.10",
   "ultralytics": "8.4.223",
   "torch": "2.15.0",
@@ -18200,9 +18200,83 @@
    ]
   },
   "gt_pedestrians": 6,
-  "id_inflation": 11.33,
   "frames_over_gt": 0,
-  "max_detections": 6
+  "max_detections": 6,
+  "coverage": {
+   "target_frames_pct": 99.7,
+   "tracked_time_in_ids_over_2s_pct": 94.0,
+   "tracked_time_in_ids_over_5s_pct": 75.0,
+   "longest_id_s": 24.0,
+   "ids_over_5s": 14,
+   "target_switches": 27
+  }
+ },
+ "confidence": {
+  "gate": 0.25,
+  "bins": [
+   0.25,
+   0.3,
+   0.35,
+   0.4,
+   0.45,
+   0.5,
+   0.55,
+   0.6,
+   0.65,
+   0.7,
+   0.75,
+   0.8,
+   0.85,
+   0.9,
+   0.95,
+   1.0
+  ],
+  "real_coco128": {
+   "n": 167,
+   "median": 0.75,
+   "mean": 0.68,
+   "share_over_accept": 0.749,
+   "hist_frac": [
+    0.0719,
+    0.0479,
+    0.0419,
+    0.0359,
+    0.0539,
+    0.0479,
+    0.0539,
+    0.0599,
+    0.0359,
+    0.0479,
+    0.0479,
+    0.0898,
+    0.2395,
+    0.1257,
+    0.0
+   ]
+  },
+  "simulation": {
+   "n": 5714,
+   "median": 0.607,
+   "mean": 0.574,
+   "share_over_accept": 0.687,
+   "hist_frac": [
+    0.0611,
+    0.063,
+    0.0611,
+    0.06,
+    0.0683,
+    0.0781,
+    0.0968,
+    0.126,
+    0.1393,
+    0.1227,
+    0.0907,
+    0.0324,
+    0.0007,
+    0.0,
+    0.0
+   ]
+  }
  },
  "control": {
   "camera": {
@@ -19295,8 +19369,8 @@
     "mean_track_len_frames": 90.6,
     "median_track_len_frames": 21.0,
     "mean_detections_per_frame": 4.415,
-    "median_ms": 9.37,
-    "fps": 106.7,
+    "median_ms": 8.64,
+    "fps": 115.7,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19308,8 +19382,8 @@
     "mean_track_len_frames": 94.4,
     "median_track_len_frames": 23.0,
     "mean_detections_per_frame": 4.742,
-    "median_ms": 11.95,
-    "fps": 83.7,
+    "median_ms": 11.26,
+    "fps": 88.8,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19321,8 +19395,8 @@
     "mean_track_len_frames": 80.5,
     "median_track_len_frames": 10.5,
     "mean_detections_per_frame": 4.103,
-    "median_ms": 9.59,
-    "fps": 104.3,
+    "median_ms": 9.14,
+    "fps": 109.4,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19334,8 +19408,8 @@
     "mean_track_len_frames": 84.5,
     "median_track_len_frames": 18.0,
     "mean_detections_per_frame": 4.561,
-    "median_ms": 12.03,
-    "fps": 83.1,
+    "median_ms": 11.27,
+    "fps": 88.7,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19347,8 +19421,8 @@
     "mean_track_len_frames": 87.9,
     "median_track_len_frames": 14.0,
     "mean_detections_per_frame": 4.413,
-    "median_ms": 7.49,
-    "fps": 133.5,
+    "median_ms": 7.28,
+    "fps": 137.4,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19360,8 +19434,8 @@
     "mean_track_len_frames": 88.8,
     "median_track_len_frames": 23.0,
     "mean_detections_per_frame": 4.726,
-    "median_ms": 9.69,
-    "fps": 103.2,
+    "median_ms": 9.8,
+    "fps": 102.0,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19373,8 +19447,8 @@
     "mean_track_len_frames": 79.1,
     "median_track_len_frames": 13.0,
     "mean_detections_per_frame": 4.094,
-    "median_ms": 7.55,
-    "fps": 132.5,
+    "median_ms": 7.79,
+    "fps": 128.4,
     "n_frames": 1334,
     "clip_fps": 30.0
    },
@@ -19386,8 +19460,8 @@
     "mean_track_len_frames": 83.2,
     "median_track_len_frames": 18.0,
     "mean_detections_per_frame": 4.555,
-    "median_ms": 9.68,
-    "fps": 103.3,
+    "median_ms": 9.85,
+    "fps": 101.5,
     "n_frames": 1334,
     "clip_fps": 30.0
    }
@@ -19396,26 +19470,8 @@
   "media": {
    "video": "media/tracker_comparison.mp4",
    "gif": "assets/media/tracker_comparison.gif",
-   "gif_start_s": 33.43
+   "gif_start_s": 25.77
   }
- },
- "historical": {
-  "dataset": "Human_Dataset_v2 (team's private dataset, June 2026)",
-  "reported_map50_all_classes": 0.293,
-  "person_ap50": 0.585,
-  "bicycle_ap50": 0.0,
-  "best_f1_all_classes": 0.31,
-  "best_f1_conf": 0.301,
-  "explanation": "The reported mAP@0.5 averaged the person class (0.585) with an empty 'bicycle' class (0.000) caused by a COCO / dataset class-map mismatch, halving the headline number.",
-  "images": [
-   "historical/BoxF1_curve.png",
-   "historical/BoxPR_curve.png",
-   "historical/BoxP_curve.png",
-   "historical/BoxR_curve.png",
-   "historical/confusion_matrix.png",
-   "historical/confusion_matrix_normalized.png",
-   "historical/stale_face_box.jpg"
-  ]
  },
  "media": [
   {

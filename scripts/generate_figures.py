@@ -17,7 +17,9 @@ What it does (each step runs the real code/models, nothing is hand-typed):
 3. **Tracking dashboard** - runs the tracker exactly as ``PersonTracker.run()``
    configures it on Diana Baldaia's Webots clip (6 pedestrians in the world
    file) and records the full per-frame state: detections, track IDs, the
-   movement vector sent to the pan-tilt unit, and processing time.
+   movement vector sent to the pan-tilt unit, and processing time. It also
+   compares the detector's confidence on the simulated pedestrians with its
+   confidence on real people (coco128).
 4. **Tracker comparison** (beyond the course) - BoT-SORT vs ByteTrack, two
    confidence gates, two input sizes; also renders a side-by-side video.
 5. **Vector geometry and pan-tilt loop** - pinhole check of the movement
@@ -35,6 +37,7 @@ import datetime as dt
 import json
 import math
 import platform
+import re
 import shutil
 import ssl
 import subprocess
@@ -60,7 +63,6 @@ sys.path.insert(0, str(ROOT / "visao"))
 from person_tracker import PersonTracker  # noqa: E402  (reuse the real geometry code)
 
 ASSETS = ROOT / "assets"
-HIST = ROOT / "docs" / "historical"   # served by GitHub Pages and used by the README
 GIFS = ASSETS / "media"
 DOCS = ROOT / "docs"
 DOCS_DATA = DOCS / "data"
@@ -199,21 +201,6 @@ def make_gif(inp: Path, out: Path, start: float, dur: float, crop: str | None, w
                 f"{chain},split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];"
                 f"[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", str(out)])
     log(f"wrote {out.relative_to(ROOT)} ({out.stat().st_size / 1e6:.2f} MB)")
-
-
-def copy_historical(src: Path) -> None:
-    """Copy the original June 2026 validation plots unmodified (duplicates dropped)."""
-    HIST.mkdir(parents=True, exist_ok=True)
-    res = src / "PSA -- FINAL" / "PSA result1"
-    for name in ["BoxPR_curve.png", "BoxF1_curve.png", "BoxP_curve.png", "BoxR_curve.png",
-                 "confusion_matrix.png", "confusion_matrix_normalized.png"]:
-        shutil.copy2(res / name, HIST / name)
-    # One frame of the 16 Jun 2026 webcam recording where the cached face box
-    # (re-detected only every 5th frame) lags behind the moving head.
-    rec = res / "Gravação do ecrã 2026-06-16, às 10.03.00.mov"
-    run_ffmpeg(["-ss", "4.0", "-i", str(rec), "-frames:v", "1", "-vf",
-                "crop=1932:1150:106:75,scale=960:-2", "-q:v", "3", str(HIST / "stale_face_box.jpg")])
-    log("copied historical June 2026 results")
 
 
 # =============================================================================
@@ -582,7 +569,7 @@ def run_tracker(clip: Path, tracker: str, conf: float, imgsz: int, device: str,
                     cv2.putText(small, f"id {i}", (p1[0], max(12, p1[1] - 4)), cv2.FONT_HERSHEY_SIMPLEX,
                                 0.42, bgr, 1, cv2.LINE_AA)
             cv2.rectangle(small, (0, 0), (640, 30), (30, 23, 15), -1)
-            cv2.putText(small, f"{label}   unique IDs so far: {len(seen)}   (pedestrians in world: {GT_PEDESTRIANS})",
+            cv2.putText(small, f"{label}   people tracked now: {len(ids)}   track IDs so far: {len(seen)}",
                         (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.47, (255, 255, 255), 1, cv2.LINE_AA)
             if writer is None:
                 writer = cv2.VideoWriter(str(render), cv2.VideoWriter_fourcc(*"mp4v"), fps_clip, (640, 360))
@@ -612,7 +599,6 @@ def compute_tracking(quick: bool) -> dict:
     log(f"tracking dashboard on {SIM_CLIP.name} ({dev})")
     out = run_tracker(SIM_CLIP, "botsort", TRACK_CONF, 640, dev, max_frames=200 if quick else None)
     out["gt_pedestrians"] = GT_PEDESTRIANS
-    out["id_inflation"] = round(out["unique_ids"] / GT_PEDESTRIANS, 2)
     det = np.array(out["frames"]["n_det"])
     out["frames_over_gt"] = int((det > GT_PEDESTRIANS).sum())
     out["max_detections"] = int(det.max())
@@ -621,6 +607,90 @@ def compute_tracking(quick: bool) -> dict:
     check("movement-vector magnitude stays within [0, 1] on every frame",
           float(max(mags) <= 1.0 and min(mags) >= 0.0), 1.0, 0.0)
     return out
+
+
+def tracking_coverage(tr: dict) -> dict:
+    """How continuously the tracker holds people, derived from the per-frame state.
+
+    A person keeps their track ID while they stay visible; leaving the view or
+    being hidden and coming back starts a new ID (no appearance re-identification).
+    So the useful questions are: is there someone to follow in each frame, and how
+    much of the tracked time belongs to long, stable IDs?
+    """
+    fps = tr["clip_fps"]
+    span = np.array([(t["end"] - t["start"] + 1) / fps for t in tr["tracks"]])
+    seen = np.array([t["n"] for t in tr["tracks"]], float)    # person-frames tracked under each ID
+    target = [x for x in tr["frames"]["target"] if x is not None]
+    return {
+        "target_frames_pct": round(100.0 * len(target) / max(tr["n_frames"], 1), 1),
+        "tracked_time_in_ids_over_2s_pct": round(100.0 * seen[span > 2].sum() / seen.sum(), 1),
+        "tracked_time_in_ids_over_5s_pct": round(100.0 * seen[span > 5].sum() / seen.sum(), 1),
+        "longest_id_s": round(float(span.max()), 1),
+        "ids_over_5s": int((span > 5).sum()),
+        "target_switches": int(sum(1 for a, b in zip(target, target[1:]) if a != b)),
+    }
+
+
+def compute_confidence() -> dict:
+    """Detector confidence on real people (coco128) vs the simulated pedestrians.
+
+    Webots' stock pedestrians are low-poly figures; YOLOv8n was trained on real
+    photographs. Both sides use the tracker's gate (conf >= TRACK_CONF). On coco128
+    only detections that match a labelled person (IoU >= 0.5) count; the simulation
+    has no box labels, so every detection on the clip counts.
+    """
+    ensure_coco128()
+    img_dir = DATASETS / "coco128" / "images" / "train2017"
+    lbl_dir = DATASETS / "coco128" / "labels" / "train2017"
+    model = YOLO(str(PERSON_MODEL))
+    real = []
+    for img_path in sorted(img_dir.glob("*.jpg")):
+        lbl = lbl_dir / f"{img_path.stem}.txt"
+        if not (lbl.exists() and lbl.stat().st_size):
+            continue
+        arr = np.loadtxt(lbl, ndmin=2)
+        arr = arr[arr[:, 0] == 0]
+        if not len(arr):
+            continue
+        im = cv2.imread(str(img_path))
+        h, w = im.shape[:2]
+        cx, cy, bw, bh = arr[:, 1] * w, arr[:, 2] * h, arr[:, 3] * w, arr[:, 4] * h
+        gt = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
+        res = model.predict(im, imgsz=640, conf=TRACK_CONF, classes=[0], device="cpu", verbose=False)[0]
+        pb, pc = res.boxes.xyxy.cpu().numpy(), res.boxes.conf.cpu().numpy()
+        order = np.argsort(-pc)
+        pb, pc = pb[order], pc[order]
+        if not len(pb):
+            continue
+        ious, matched = box_iou(pb, gt), np.zeros(len(gt), bool)
+        for i in range(len(pb)):
+            cand = np.where(~matched & (ious[i] >= 0.5))[0]
+            if len(cand):
+                matched[cand[np.argmax(ious[i, cand])]] = True
+                real.append(float(pc[i]))
+    dev = best_device()
+    sim = []
+    cap = cv2.VideoCapture(str(SIM_CLIP))
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        res = model.predict(frame, imgsz=640, conf=TRACK_CONF, classes=[0], device=dev, verbose=False)[0]
+        sim += [float(c) for c in res.boxes.conf.cpu().numpy()]
+    cap.release()
+    real_a, sim_a = np.array(real), np.array(sim)
+    bins = np.round(np.arange(TRACK_CONF, 1.0001, 0.05), 2)
+
+    def summary(a: np.ndarray) -> dict:
+        hist, _ = np.histogram(a, bins=bins)
+        return {"n": int(len(a)), "median": round(float(np.median(a)), 3), "mean": round(float(a.mean()), 3),
+                "share_over_accept": round(float((a >= ACCEPT_CONF).mean()), 3),
+                "hist_frac": [round(float(x), 4) for x in hist / max(len(a), 1)]}
+
+    log(f"confidence: real median {np.median(real_a):.3f} (n={len(real_a)}), "
+        f"simulation median {np.median(sim_a):.3f} (n={len(sim_a)})")
+    return {"gate": TRACK_CONF, "bins": [float(b) for b in bins],
+            "real_coco128": summary(real_a), "simulation": summary(sim_a)}
 
 
 def plot_tracking(tr: dict) -> str:
@@ -645,10 +715,11 @@ def plot_tracking(tr: dict) -> str:
                color=OI_CYCLE[trk["id"] % len(OI_CYCLE)], lw=2.4, solid_capstyle="butt")
     b.set_ylabel("Track (by first appearance)")
     b.set_ylim(-1, len(tracks))
-    b.text(0.995, 0.04, f"{tr['unique_ids']} unique track IDs for {tr['gt_pedestrians']} pedestrians "
-           f"(×{tr['id_inflation']:.1f})", transform=b.transAxes, ha="right", va="bottom", fontsize=9,
-           bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=OI["vermillion"]))
-    b.set_title("Track-ID lifetimes: every new bar is a new identity the recogniser must re-learn")
+    cov = tracking_coverage(tr)
+    b.text(0.995, 0.04, f"{cov['tracked_time_in_ids_over_2s_pct']:.0f} % of tracked time in IDs lasting > 2 s · "
+           f"longest {cov['longest_id_s']:.0f} s", transform=b.transAxes, ha="right", va="bottom", fontsize=9,
+           bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=OI["green"]))
+    b.set_title("Track-ID lifetimes: an ID lasts while the person is visible; re-entering the view starts a new one")
 
     c = axs[2]
     mag = np.array([np.nan if m is None else m for m in fr["mag"]])
@@ -705,6 +776,7 @@ def compute_tracker_grid(quick: bool) -> dict:
                     new_ids.append(len(set(ids) - seen))
                     seen.update(ids)
                 rows[-1]["new_ids_per_frame"] = new_ids if render is not None else None
+                rows[-1]["n_det_per_frame"] = r["frames"]["n_det"] if render is not None else None
     return {"rows": rows, "renders": renders, "device": dev}
 
 
@@ -716,14 +788,13 @@ def render_comparison(grid: dict) -> dict:
                 "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-movflags", "+faststart", "-an", str(out)])
     run_ffmpeg(["-ss", "1", "-i", str(out), "-frames:v", "1", "-q:v", "4", str(DOCS_MEDIA / "tracker_comparison.jpg")])
     log(f"wrote {out.relative_to(ROOT)} ({out.stat().st_size / 1e6:.2f} MB)")
-    # GIF: the 6-s window in which BoT-SORT created the most new IDs
-    row = next(r for r in grid["rows"] if r["tracker"] == "botsort" and r["new_ids_per_frame"])
-    new_ids = np.array(row["new_ids_per_frame"], float)
-    new_ids[: int(row["clip_fps"])] = 0  # the first second is initial acquisition, not fragmentation
+    # GIF: the busiest 6-s window (most people tracked at once by BoT-SORT)
+    row = next(r for r in grid["rows"] if r["tracker"] == "botsort" and r.get("n_det_per_frame"))
+    n_det = np.array(row["n_det_per_frame"], float)
     fps = row["clip_fps"]
     win = int(6 * fps)
-    if len(new_ids) > win:
-        counts = np.convolve(new_ids, np.ones(win), "valid")
+    if len(n_det) > win:
+        counts = np.convolve(n_det, np.ones(win), "valid")
         start = int(np.argmax(counts)) / fps
     else:
         start = 0.0
@@ -751,11 +822,11 @@ def plot_tracker_grid(grid: dict) -> str:
             b.text(xi, r["mean_track_len_frames"] / r["clip_fps"] + 0.05, f"{r['fps']:.0f}\nFPS",
                    ha="center", va="bottom", fontsize=7)
     labels = [f"conf {c:g}\n{s} px" for c, s in configs]
-    a.axhline(GT_PEDESTRIANS, color=OI["vermillion"], ls="--", lw=1.2, label="pedestrians (6)")
+    lo, hi = min(r["unique_ids"] for r in rows), max(r["unique_ids"] for r in rows)
     a.set_xticks(x, labels)
-    a.set(ylabel="Unique track IDs over the clip (lower is better)", title="Identity fragmentation")
-    a.set_ylim(0, max(r["unique_ids"] for r in rows) * 1.32)
-    a.legend(loc="upper center", ncol=3)
+    a.set(ylabel="Unique track IDs over the 44-s clip", title=f"Track IDs: every setting lands at {lo}-{hi}")
+    a.set_ylim(0, hi * 1.32)
+    a.legend(loc="upper center", ncol=2)
     b.set_xticks(x, labels)
     b.set(ylabel="Mean track lifetime (s, higher is better)", title="Track persistence (labels: tracking FPS)")
     b.set_ylim(0, max(r["mean_track_len_frames"] / r["clip_fps"] for r in rows) * 1.38)
@@ -959,7 +1030,7 @@ def hero_svg(data: dict) -> None:
     kpis = [
         (f"{v['ap50_ultralytics']:.3f}", "person AP50", "YOLOv8n · coco128"),
         (fps_txt, "tracking FPS", f"{data['meta']['chip']} · MPS · 640 px"),
-        (f"{tr['unique_ids']} / {tr['gt_pedestrians']}", "track IDs / pedestrians", "Webots loft clip"),
+        (f"{tr['coverage']['target_frames_pct']:.1f} %", "frames with a target", "Webots loft clip, 44 s"),
         (f"×{ctrl['margin_d1']:.0f}", "pan-tilt gain margin", "vs. stability limit"),
     ]
     tiles = []
@@ -973,7 +1044,7 @@ def hero_svg(data: dict) -> None:
     <text x="20" y="98" class="sub">{sub}</text>
   </g>""")
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img"
-     aria-label="PSA AI surveillance camera: person AP50 {v['ap50_ultralytics']:.3f}, {fps_txt} FPS tracking, {tr['unique_ids']} track IDs for {tr['gt_pedestrians']} pedestrians">
+     aria-label="PSA AI surveillance camera, top-ranked project of the class: person AP50 {v['ap50_ultralytics']:.3f}, {fps_txt} FPS tracking, a target in {tr['coverage']['target_frames_pct']:.1f} % of frames">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0f172a"/><stop offset="1" stop-color="#111827"/>
@@ -992,7 +1063,7 @@ def hero_svg(data: dict) -> None:
     <rect x="905" y="40" width="120" height="170" rx="4"/><rect x="1045" y="70" width="95" height="140" rx="4"/>
     <line x1="1000" y1="110" x2="1092" y2="125"/><circle cx="1000" cy="110" r="5" fill="#56B4E9"/>
   </g>
-  <text x="60" y="72" class="tag">UNIVERSITY OF AVEIRO · PROJECT IN AUTOMATION SYSTEMS · 2026</text>
+  <text x="60" y="72" class="tag">UNIVERSITY OF AVEIRO · PROJECT IN AUTOMATION SYSTEMS · 2026 · <tspan fill="#E69F00">TOP-RANKED PROJECT OF THE CLASS</tspan></text>
   <text x="60" y="128" class="t">AI-Powered Surveillance Camera</text>
   <text x="60" y="166" class="s">YOLOv8 person tracking · face recognition · MQTT · Webots simulation · pan-tilt actuation</text>
   <text x="60" y="198" class="s">Gabriel Ribeiro (vision) · Diana Baldaia (simulation) · Rita Matias (pan-tilt hardware)</text>
@@ -1011,6 +1082,13 @@ def export(data: dict) -> None:
         "// Generated by scripts/generate_figures.py - do not edit by hand.\n"
         f"window.PSA_DATA = {json.dumps(data, ensure_ascii=False, separators=(',', ':'))};\n")
     log(f"wrote docs/data/simulation_results.json ({len(txt) / 1e3:.0f} kB) and .js")
+    # Version the data URL in the page so browsers and the Pages CDN never pair new HTML with stale data
+    page = ROOT / "docs" / "index.html"
+    if page.exists():
+        stamp = re.sub(r"\D", "", data["meta"]["generated"])
+        html = re.sub(r'src="data/simulation_results\.js(\?v=\d*)?"', f'src="data/simulation_results.js?v={stamp}"',
+                      page.read_text())
+        page.write_text(html)
 
 
 def main() -> None:
@@ -1022,7 +1100,6 @@ def main() -> None:
 
     if args.media_src:
         encode_media(args.media_src)
-        copy_historical(args.media_src)
     if not SIM_CLIP.exists():
         sys.exit(f"{SIM_CLIP} is missing: run once with --media-src pointing at the raw videos.")
 
@@ -1045,6 +1122,10 @@ def main() -> None:
     data["latency"] = cached("latency", lambda: compute_latency(args.quick), args.reuse)
     log("== tracking dashboard")
     data["tracking"] = cached("tracking", lambda: compute_tracking(args.quick), args.reuse)
+    data["tracking"].pop("id_inflation", None)   # older caches; a count of IDs vs pedestrians is not a quality measure
+    data["tracking"]["coverage"] = tracking_coverage(data["tracking"])
+    log("== detector confidence: real vs simulated people")
+    data["confidence"] = cached("confidence", compute_confidence, args.reuse)
     log("== tracker comparison")
     grid = cached("tracker_grid", lambda: compute_tracker_grid(args.quick), args.reuse)
     log("== control + geometry")
@@ -1066,18 +1147,11 @@ def main() -> None:
         "geometry": plot_geometry(data["control"]),
         "control": plot_control(data["control"]),
     }
-    data["tracker_grid"] = {"rows": [{k: v for k, v in r.items() if k != "new_ids_per_frame"} for r in grid["rows"]],
+    data["tracker_grid"] = {"rows": [{k: v for k, v in r.items() if k not in ("new_ids_per_frame", "n_det_per_frame")}
+                                     for r in grid["rows"]],
                             "device": grid["device"]}
     if Path(grid["renders"].get("botsort", "")).exists():
         data["tracker_grid"]["media"] = render_comparison(grid)
-    data["historical"] = {
-        "dataset": "Human_Dataset_v2 (team's private dataset, June 2026)",
-        "reported_map50_all_classes": 0.293, "person_ap50": 0.585, "bicycle_ap50": 0.0,
-        "best_f1_all_classes": 0.31, "best_f1_conf": 0.301,
-        "explanation": ("The reported mAP@0.5 averaged the person class (0.585) with an empty 'bicycle' class "
-                        "(0.000) caused by a COCO / dataset class-map mismatch, halving the headline number."),
-        "images": sorted(f"historical/{p.name}" for p in HIST.glob("*") if p.suffix in (".png", ".jpg")),
-    }
     data["media"] = [{"file": f"media/{out}.mp4", "poster": f"media/{out}.jpg", "credit": credit, "caption": cap}
                      for _s, out, credit, cap, _g in MEDIA if (DOCS_MEDIA / f"{out}.mp4").exists()]
     data["figures"] = figures

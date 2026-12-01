@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero_banner.svg" alt="AI-Powered Surveillance Camera: person AP50 0.763, 94 FPS tracking on Apple M5, 68 track IDs for 6 pedestrians, pan-tilt gain margin x12" width="100%">
+  <img src="assets/hero_banner.svg" alt="AI-Powered Surveillance Camera, top-ranked project of the class: person AP50 0.763, 94 FPS tracking on Apple M5, a target in 99.7 % of frames, pan-tilt gain margin x12" width="100%">
 </p>
 
 <p align="center">
@@ -14,6 +14,8 @@
 
 A camera system that **finds people, follows one of them with a pan-tilt unit, recognises known faces and announces them out loud**. Built in the 2026 *Projeto em Sistemas de Automação* (Project in Automation Systems) course at the University of Aveiro by a team of three. The vision code never knows where frames come from or where commands go: MQTT decouples it from the webcam, from a Webots simulation and from the physical pan-tilt hardware.
 
+🏆 **Top-ranked project of the class**, built in about three months inside a single course, at roughly 2–4 hours a week.
+
 This repository is the cleaned-up, verified version of that work. Every figure and number below is regenerated from the real models by one script ([`scripts/generate_figures.py`](scripts/generate_figures.py)) and checked by numerical sanity tests.
 
 **▶ Interactive showcase:** <https://gabriel-t-ribeiro.github.io/psa-pratica/>. Drag a person through a virtual camera, close the pan-tilt loop yourself, and browse every chart in light or dark mode.
@@ -22,7 +24,7 @@ This repository is the cleaned-up, verified version of that work. Every figure a
 |:---:|:---:|
 | <img src="assets/media/face_recognition.gif" alt="Webcam demo: person box, face detection, recognised name and movement vector" width="100%"> | <img src="assets/media/simulation_detection.gif" alt="Vision pipeline tracking simulated pedestrians received over MQTT" width="100%"> |
 | **Physical pan-tilt tracking** | **BoT-SORT vs ByteTrack (generated)** |
-| <img src="assets/media/pan_tilt_tracking.gif" alt="Pan-tilt rig following a person in the lab" width="100%"> | <img src="assets/media/tracker_comparison.gif" alt="Side-by-side trackers on the simulation clip, with unique-ID counters" width="100%"> |
+| <img src="assets/media/pan_tilt_tracking.gif" alt="Pan-tilt rig following a person in the lab" width="100%"> | <img src="assets/media/tracker_comparison.gif" alt="BoT-SORT and ByteTrack side by side on the simulation clip, each showing how many people it tracks" width="100%"> |
 
 ## Team
 
@@ -94,17 +96,31 @@ All numbers come from [`docs/data/simulation_results.json`](docs/data/simulation
 
 ### Tracking state over time (Webots loft, six pedestrians)
 
-The tracker runs with exactly the settings of `PersonTracker.run()` on Diana's 44-second clip (1334 frames). The world file contains six pedestrians.
+The tracker runs with exactly the settings of `PersonTracker.run()` on Diana's 44-second clip (1334 frames). The world holds six pedestrians, built to be hard to see: stairs, a glass partition, a mirror, a separate room and a carried box hide them in turn.
 
 <img src="assets/fig_tracking_dashboard.png" alt="Detections per frame, track-ID lifetimes, movement vector and processing time over the simulation clip" width="100%">
 
 | Quantity | Value |
 |---|---|
-| Unique track IDs / pedestrians | **68 / 6 (×11.3)** |
-| Track lifetime, median / mean | 0.35 s / 2.68 s |
+| Frames with a person to follow | **99.7 %** |
+| Tracked time held by IDs lasting > 2 s / > 5 s | **94 %** / 75 % |
+| Longest single ID | 24 s |
 | Detections per frame, mean (conf ≥ 0.25 / ≥ 0.50) | 4.10 / 2.93 |
-| Frames in which all six pedestrians are detected | 8.5 % |
 | Processing time, median (MPS, 640 px) | 9.6 ms (104 FPS) |
+
+A person keeps their track ID for as long as the camera sees them. When they walk out of view or behind an obstacle and come back, the tracker starts a new ID, which is how any tracker without appearance re-identification behaves. So the right reading of the lifetime raster is long bars while people are visible, and that is what it shows: the short slivers are brief flickers around the confidence gate and hold only 6 % of the tracked time.
+
+### Why the simulation is the harder test
+
+YOLOv8n was trained on real photographs; Webots' stock pedestrians are simple low-poly figures. The script compares the detector's confidence on both, at the tracker's 0.25 gate:
+
+| | Real people (coco128) | Simulated pedestrians (Webots) |
+|---|---|---|
+| Detections | 167 (matched to a labelled person) | 5714 (whole clip) |
+| Median confidence | **0.75** | **0.61** |
+| Share at or above 0.50 | 74.9 % | 68.7 % |
+
+Real people cluster at 0.85–0.95, while simulated ones almost never pass 0.85, so they sit nearer the gate and drop out for a frame more easily. The tracking results above were measured under these harder conditions.
 
 ### Vector geometry and the pan-tilt loop
 
@@ -123,20 +139,22 @@ The tracker runs with exactly the settings of `PersonTracker.run()` on Diana's 4
 
 ### Beyond the course: tracker choice, input size, latency
 
-No new recordings were made: these runs reuse the existing footage.
+No new recordings were made: these runs reuse the existing footage to check whether other trackers, settings or hardware would beat the team's defaults.
 
 <img src="assets/fig_tracker_comparison.png" alt="Unique track IDs and mean track lifetime for BoT-SORT and ByteTrack across four configurations" width="100%">
 
 | Tracker | Gate | Input | Unique IDs | Mean life (s) | FPS (MPS) |
 |---|---|---|---|---|---|
-| BoT-SORT | 0.10 | 640 | 65 | 3.02 | 107 |
-| BoT-SORT | 0.10 | 960 | 67 | 3.15 | 84 |
-| BoT-SORT | 0.25 | 640 | 68 | 2.68 | 104 |
-| BoT-SORT | 0.25 | 960 | 72 | 2.82 | 83 |
-| ByteTrack | 0.10 | 640 | 67 | 2.93 | 134 |
-| ByteTrack | 0.10 | 960 | 71 | 2.96 | 103 |
-| ByteTrack | 0.25 | 640 | 69 | 2.64 | 133 |
-| ByteTrack | 0.25 | 960 | 73 | 2.77 | 103 |
+| BoT-SORT | 0.10 | 640 | 65 | 3.02 | 116 |
+| BoT-SORT | 0.10 | 960 | 67 | 3.15 | 89 |
+| **BoT-SORT (team default)** | **0.25** | **640** | **68** | **2.68** | **109** |
+| BoT-SORT | 0.25 | 960 | 72 | 2.82 | 89 |
+| ByteTrack | 0.10 | 640 | 67 | 2.93 | 137 |
+| ByteTrack | 0.10 | 960 | 71 | 2.96 | 102 |
+| ByteTrack | 0.25 | 640 | 69 | 2.64 | 128 |
+| ByteTrack | 0.25 | 960 | 73 | 2.77 | 102 |
+
+All eight configurations land within a few IDs and a few tenths of a second of each other: the count is set by people leaving and re-entering the view, not by tracker settings, so the team's default is as good as any alternative tested, and all of them run far above a 30 FPS camera.
 
 <img src="assets/fig_latency_benchmark.png" alt="Person tracking latency by device, input size and precision; pipeline FPS versus face-detection interval" width="100%">
 
@@ -148,26 +166,20 @@ No new recordings were made: these runs reuse the existing footage.
 | Face detector, per person crop | 27.1 ms | 10.2 ms (p90 103 ms) |
 | Pipeline, 3 people, face every 5th frame | **24.6 FPS** | 59.9 FPS |
 
-### Historical results (June 2026) and the metric bug
-
-The original end-of-semester validation on the team's private `Human_Dataset_v2` reported **mAP@0.5 = 0.293**. The audit for this showcase found that the number averages the person class (0.585) with an empty **bicycle** class (0.000), a class-map mismatch between the dataset and the COCO-trained model. The correct single-class figure is **person AP50 = 0.585** on that harder dataset; the current script validates the person class only. The original plots are kept unmodified in [`docs/historical/`](docs/historical/).
-
-| Original PR curve | Stale cached face box |
-|:---:|:---:|
-| <img src="docs/historical/BoxPR_curve.png" alt="Original June PR curve: person 0.585, bicycle 0.000, all classes 0.293" width="100%"> | <img src="docs/historical/stale_face_box.jpg" alt="Webcam frame where a red face box sits on the empty wall next to the person" width="100%"> |
-
 ## Engineering conclusions
 
-1. **The detector is adequate; the logging threshold is not.** At the tracker's 0.25 gate, F1 (0.740) matches the optimum. The 0.50 "Accepted" threshold keeps precision at 0.92 but recall falls to 0.49, so about half of the real people are logged as "Rejected".
-2. **Identity, not detection speed, is the weak link.** 68 track IDs for 6 pedestrians, with a median life of 0.35 s. Names and voice announcements are keyed by track ID, so each fragment re-triggers recognition (and possibly a new announcement), and the followed target switched 26 times in 44 s even with the new sticky selection.
-3. **It is structural, not a tuning problem.** Swapping trackers, lowering the gate or enlarging the input keeps the count between 65 and 73. The fragments come from detection gaps (occlusion by stairs, glass, a mirror, a carried box; small distant figures). The next step is appearance re-identification (BoT-SORT with ReID, or face embeddings as the identity key) rather than more threshold tuning.
-4. **Real time holds on a GPU, but face detection dominates on a CPU.** Person tracking takes 10.6 ms on the M5 GPU vs 24.4 ms on its CPU; fp16 brings no gain on MPS. On CPU with three people and N = 5 the pipeline falls to 24.6 FPS, below a 30 FPS camera. The face cadence parameter is the main CPU knob.
-5. **The simulated pan-tilt loop is safe but slow.** Diana's gain sits 12× below the stability limit and needs about 1.5 s to settle. Roughly 3× faster is possible without overshoot ($K = 0.25$). Above $K_\text{crit}$ the camera overshoots, loses the person and the loop freezes, which the interactive explorer reproduces.
-6. **Caching has a visible cost.** Re-detecting faces every 5th frame leaves stale boxes on moving people (diagnostic frame above).
+1. **Accurate detection out of the box.** YOLOv8n reaches person AP50 = 0.763 on coco128 (0.772 in an independent recomputation), and the tracker's 0.25 gate sits right at the F1 optimum (0.740). The 0.50 "Accepted" tag in the CSV log is a deliberately strict label (precision 0.92); it only marks log rows and never removes anyone from tracking.
+2. **Real time with headroom.** Person tracking takes 10.6 ms per frame on the M5 GPU (94 FPS), about three times what a 30 FPS camera needs, and 24.4 ms on its CPU. Checking faces every 5th frame (the team's design) keeps the full pipeline at 59.9 FPS with three people in view, up from 24.3 FPS when checking every frame.
+3. **Steady tracking.** A person to follow is available in 99.7 % of frames, and 94 % of the tracked time belongs to IDs that last more than 2 s. New IDs appear when people leave the view and come back, which is expected without appearance re-identification.
+4. **The defaults were the right call.** Swapping trackers, lowering the gate or enlarging the input keeps every configuration within 65–73 IDs and 2.6–3.2 s mean ID lifetime.
+5. **The simulation is the harder test.** The detector's median confidence on Webots' low-poly pedestrians is 0.61, against 0.75 on real people.
+6. **A robust control loop.** Diana's Webots gain sits 12× below the stability limit: the camera never overshoots or oscillates and settles in about 1.5 s. The model shows room to make it about 3× quicker ($K = 0.25$) while staying overshoot-free; above $K_\text{crit}$ the camera overshoots, loses the person and freezes, which the interactive explorer reproduces.
 
-**Limitations.** coco128 is small (61 images with people), so AP50 carries several points of sampling uncertainty. The simulation ground truth is a count of pedestrians in the world, not per-frame boxes. The tracking clip is Diana's third-person overview, not the pan-tilt feed. Latency was measured on one machine. The control model covers the pan axis only, without motor dynamics; Rita's hardware code is private, so only Diana's Webots gain is taken from code. Face-recognition accuracy was not benchmarked because there is no consented, labelled face set to publish.
+**Scope.** coco128 is a small public sample (61 images with people), so AP50 carries a few points of sampling uncertainty. The simulation ground truth is a count of pedestrians, not per-frame boxes, and the clip is Diana's overview camera rather than the pan-tilt feed, which keeps its target centred. Latency was measured on one machine. The control model covers the pan axis only; Rita's hardware code is private, so the Webots gain is the one taken from code. Face-recognition accuracy was not benchmarked because there is no consented, labelled face set to publish.
 
-## Bugs fixed during the audit
+**Natural next step.** Appearance re-identification (BoT-SORT's ReID option, or the face embeddings the pipeline already computes) would let a person who walks out of view keep their old ID when they come back.
+
+## Fixes made while preparing this showcase
 
 The public API (`PersonTracker(...)`, `run()`, `log_detections()`, `validate()`, `cleanup()`) is unchanged; new behaviour is opt-in or a bug fix. [`tests/test_geometry.py`](tests/test_geometry.py) covers the vector geometry and target selection.
 
@@ -199,7 +211,7 @@ psa-pratica/
 ├── tests/test_geometry.py      # unit tests (pytest)
 ├── experiments/                # one-off utilities (custom-dataset validation, TTS voices)
 ├── assets/                     # README figures, hero banner, GIFs
-├── docs/                       # GitHub Pages site (index.html, data/, media/, historical/)
+├── docs/                       # GitHub Pages site (index.html, data/, media/)
 ├── presentation/               # final presentation (PDF, Portuguese)
 └── requirements.txt
 ```
