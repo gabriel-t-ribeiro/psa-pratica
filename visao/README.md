@@ -104,7 +104,7 @@ The aim point is 30 % of the box height below its top edge (head/chest). The tra
 |---|---|
 | `run()` | Generator of `(vector, frame, boxes)` until the source closes. |
 | `log_detections(csv_writer, boxes)` | One CSV row per detected person. |
-| `validate(data_config="data.yaml")` | YOLO validation; prints mAP50 and recall. Use a dataset whose class 0 is `person` (see the note in the main README about the June class-map bug). |
+| `validate(data_config="data.yaml")` | YOLO validation; prints mAP50 and recall. Use a dataset whose class 0 is `person`: with a different class map, empty classes are averaged into mAP and the number comes out misleadingly low (see `experiments/validate_custom_dataset.py`). |
 | `cleanup()` | Stops the recognition thread, releases the camera, disconnects MQTT and closes windows. |
 
 ## MQTT mode (simulation or remote camera)
@@ -119,6 +119,6 @@ Frames are read from topic `Camera` (JPEG bytes; only the newest frame is kept) 
 
 ## Future work (from the original roadmap)
 
-- **Identity across fragments.** Key recognition on appearance (ReID or face embeddings) instead of the tracker ID, which fragments under occlusion.
+- **Identity across views.** Key recognition on appearance (ReID or face embeddings) instead of the tracker ID, so a person who leaves the view and comes back keeps their identity.
 - **Depth.** Align an Intel RealSense depth stream to reject flat spoofs (a photo has almost no depth variance across the face) and mask the background beyond a clipping distance.
 - **Offline testing.** Record RealSense `.bag` files of hard scenarios (masks, photos, crowds) and replay them during development.

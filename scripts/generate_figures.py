@@ -1093,7 +1093,7 @@ def export(data: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--media-src", type=Path, help="folder with the raw team videos and June results")
+    ap.add_argument("--media-src", type=Path, help="folder with the raw team videos")
     ap.add_argument("--reuse", action="store_true", help="reuse cached model runs (re-plot only)")
     ap.add_argument("--quick", action="store_true", help="short runs for development")
     args = ap.parse_args()

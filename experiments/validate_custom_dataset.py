@@ -1,18 +1,16 @@
 """Validate the person detector on a custom YOLO-format dataset.
 
-This is the script that produced the original June 2026 validation curves
-(kept in ``assets/historical/``) on the team's private ``Human_Dataset_v2``.
-The dataset is not distributed with this repository.
+This is the script the team used to validate on its private
+``Human_Dataset_v2``, which is not distributed with this repository.
 
 Usage (from the repository root)::
 
     python experiments/validate_custom_dataset.py path/to/data.yaml
 
-Note: the original run reported ``mAP@0.5 = 0.293`` because the dataset's class
-map did not match COCO and an empty ``bicycle`` class was averaged in. The
-person-class AP50 of that run is 0.585. Pass a ``data.yaml`` whose class 0 is
-``person`` and read the person row, or use ``scripts/generate_figures.py``,
-which validates on the person class only.
+Note: the dataset's class map must match COCO's (class 0 = ``person``). With a
+different map, Ultralytics averages empty classes into mAP and reports a
+misleadingly low number. Read the person row, or use
+``scripts/generate_figures.py``, which validates on the person class only.
 """
 
 import sys

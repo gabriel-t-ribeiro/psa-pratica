@@ -49,7 +49,10 @@
   header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
   header.top .wrap { display: flex; align-items: center; gap: 18px; height: 56px; }
   header.top .brand { font-weight: 700; color: var(--ink); text-decoration: none; white-space: nowrap; }
-  header.top nav { display: flex; gap: 14px; overflow-x: auto; flex: 1; }
+  header.top nav { display: flex; gap: 14px; overflow-x: auto; flex: 1; padding-right: 24px; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+  header.top nav::-webkit-scrollbar { display: none; }
+  @media (max-width: 760px) { header.top .brand-long { display: none; } }
   header.top nav a { color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
   header.top nav a:hover { color: var(--ink); }
   .theme-btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
@@ -175,7 +178,7 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top">PSA · Surveillance Camera</a>
+    <a class="brand" href="#top">PSA<span class="brand-long"> · Surveillance Camera</span></a>
     <nav aria-label="Sections">
       <a href="#explorer">Explorer</a>
       <a href="#results">Results</a>
@@ -842,7 +845,7 @@
     { label: "precision-recall curve", c: C.blue, layers: ["curve"] },
     { label: "track gate 0.25", c: C.orange, style: "dot", layers: ["op0"] },
     { label: "accept 0.50", c: C.verm, style: "dot", layers: ["op1"] },
-    { label: "best F1 " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dot", layers: ["op2"] }
+    { label: "best F1 at " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dot", layers: ["op2"] }
   ], "prChart");
   prC = chart($("prChart"), { x: { min: 0, max: 1, label: "recall" }, y: { min: 0, max: 1.02, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "precision" }, aria: "Precision-recall curve" });
   var envPts = V.pr.recall.map(function (r, i) { return [r, V.pr.envelope[i]]; });
@@ -855,7 +858,7 @@
   var cfC, cs = V.conf_sweep;
   pills($("cfPills"), [
     { label: "precision", c: C.blue, layers: ["p"] }, { label: "recall", c: C.orange, layers: ["r"] }, { label: "F1", c: C.green, layers: ["f"] },
-    { label: "track gate 0.25", c: C.orange, style: "dash", layers: ["v0"] }, { label: "accept 0.50", c: C.verm, style: "dash", layers: ["v1"] }, { label: "best F1 " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dash", layers: ["v2"] }
+    { label: "track gate 0.25", c: C.orange, style: "dash", layers: ["v0"] }, { label: "accept 0.50", c: C.verm, style: "dash", layers: ["v1"] }, { label: "best F1 at " + fmt(ops["best F1"].conf, 2), c: C.green, style: "dash", layers: ["v2"] }
   ], "cfChart");
   cfC = chart($("cfChart"), { x: { min: 0, max: 0.95, label: "confidence threshold" }, y: { min: 0, max: 1.02, ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "score" }, aria: "Precision, recall and F1 versus confidence" });
   cfC.line("p", cs.conf.map(function (c, i) { return [c, cs.precision[i]]; }), C.blue);
@@ -886,7 +889,7 @@
   vecC.line("m", fr.mag.map(function (v, i) { return [tt[i], v]; }), C.green, { w: 1.6 });
   vecC.dots("a", fr.ang.map(function (v, i) { return [tt[i], v]; }).filter(function (_, i) { return i % 2 === 0; }), C.purple, 1.4, { y2: true });
 
-  $("msCap").textContent = "Median " + fmt(T.median_ms, 1) + " ms per frame (" + Math.round(T.fps) + " FPS) on the " + D.meta.chip + " GPU (MPS), 640-px input.";
+  $("msCap").textContent = "Median " + fmt(T.median_ms, 1) + " ms per frame (" + Math.round(1000 / T.median_ms) + " FPS) over the whole clip on the " + D.meta.chip + " GPU (MPS), 640-px input. The headline " + (gpu640 ? Math.round(1000 / gpu640.median_ms) : "") + " FPS comes from the benchmark further down, which also waits for the GPU to finish every frame, so it is the more conservative figure.";
   var msC;
   pills($("msPills"), [{ label: "processing time", c: C.sky, layers: ["ms"] }, { label: "median", c: C.blue, layers: ["med"] }, { label: "30 FPS budget", c: C.verm, style: "dash", layers: ["bud"] }], "msChart");
   var msMax = Math.max(40, Math.min(60, Math.max.apply(null, fr.ms) * 1.05));
@@ -922,13 +925,16 @@
   var lifes = G.rows.map(function (r) { return r.mean_track_len_frames / r.clip_fps; });
   var gpu3 = function (n) { return L.amortized.filter(function (r) { return r.device !== "cpu" && r.people === 3 && r.interval === n; })[0]; };
   var gpu3n1 = gpu3(1), gpu3n5 = gpu3(5);
+  // frames until Diana's step response stays inside the ±2 % band (same rule as the explorer)
+  var psi0 = K.step.series[0].psi_deg, tgt0 = K.step.target_deg, settle20 = psi0.length;
+  while (settle20 > 0 && Math.abs(psi0[settle20 - 1] - tgt0) <= 0.02 * tgt0) settle20--;
   var f = [
     "<b>Accurate detection out of the box.</b> YOLOv8n reaches person AP50 = " + fmt(V.ap50_ultralytics, 3) + " on coco128 (" + fmt(V.ap50_independent, 3) + " in an independent recomputation), and the tracker's 0.25 gate sits right at the F1 optimum (" + fmt(gate.f1, 3) + "). The 0.50 \"Accepted\" tag in the CSV log is a deliberately strict label (precision " + fmt(acc.precision, 2) + "); it only marks log rows and never removes anyone from tracking.",
     "<b>Real time with headroom.</b> Person tracking takes " + fmt(gpu640.median_ms, 1) + " ms per frame on the M5 GPU (" + Math.round(1000 / gpu640.median_ms) + " FPS), about three times what a 30 FPS camera needs, and " + fmt(cpu640.median_ms, 1) + " ms on the CPU. Checking faces every 5th frame (the team's design) keeps the full pipeline at " + fmt(gpu3n5.fps, 1) + " FPS with three people in view, up from " + fmt(gpu3n1.fps, 1) + " FPS when checking every frame.",
     "<b>Steady tracking.</b> There is a person to follow in " + fmt(T.coverage.target_frames_pct, 1) + " % of frames, and " + fmt(T.coverage.tracked_time_in_ids_over_2s_pct, 0) + " % of the tracked time belongs to IDs that last more than 2 s (the longest follows one pedestrian for " + fmt(T.coverage.longest_id_s, 0) + " s). New IDs appear when people leave the view and come back, which is expected without appearance re-identification.",
     "<b>The defaults were the right call.</b> Swapping BoT-SORT for ByteTrack, lowering the gate to 0.1 or raising the input to 960 px keeps every configuration within " + Math.min.apply(null, ids) + "–" + Math.max.apply(null, ids) + " IDs and " + fmt(Math.floor(Math.min.apply(null, lifes) * 10) / 10, 1) + "–" + fmt(Math.ceil(Math.max.apply(null, lifes) * 10) / 10, 1) + " s mean ID lifetime, so the team's configuration is as good as the alternatives tested.",
     "<b>The simulation is the harder test.</b> YOLOv8n's median confidence on Webots' low-poly pedestrians is " + fmt(D.confidence.simulation.median, 2) + ", against " + fmt(D.confidence.real_coco128.median, 2) + " on real people, so simulated people dip below the gate more often than real ones would.",
-    "<b>A robust control loop.</b> Diana's Webots gain (K_SERVO = 0.05 rad) gives a loop gain K = " + fmt(K.K_diana, 3) + ", about " + Math.round(K.margin_d1) + "× below the one-frame-delay stability limit: the camera never overshoots or oscillates and settles in about " + fmt(K.settling_frames_2pct_d0 / 30, 1) + " s at 30 FPS. The model shows room to make it about 3× quicker (K = 0.25) while staying overshoot-free."
+    "<b>A robust control loop.</b> Diana's Webots gain (K_SERVO = 0.05 rad) gives a loop gain K = " + fmt(K.K_diana, 3) + ", about " + Math.round(K.margin_d1) + "× below the one-frame-delay stability limit: the camera never overshoots or oscillates and settles within 2 % in about " + fmt(settle20 / 30, 1) + " s after a 20° jump at 30 FPS. The model shows room to make it about 3× quicker (K = 0.25) while staying overshoot-free."
   ];
   $("findings").innerHTML = f.map(function (s) { return "<li>" + s + "</li>"; }).join("");
 
@@ -992,7 +998,7 @@
 
   // ----------------------------------------------------------- beyond: control
   var stC, cols = [C.blue, C.green, C.orange, C.verm];
-  var stItems = K.step.series.map(function (s, i) { return { label: s.label + ", K = " + fmt(s.K, 2), c: cols[i], layers: ["s" + i] }; });
+  var stItems = K.step.series.map(function (s, i) { return { label: s.label + ", K = " + fmt(s.K, i === 0 ? 3 : 2), c: cols[i], layers: ["s" + i] }; });
   stItems.push({ label: "target in view", c: C.sky, layers: ["fov"] });
   pills($("stPills"), stItems, "stChart");
   var halfDeg = HFOV / 2 * 180 / Math.PI;

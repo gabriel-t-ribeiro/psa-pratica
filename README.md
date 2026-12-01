@@ -92,7 +92,7 @@ All numbers come from [`docs/data/simulation_results.json`](docs/data/simulation
 |---|---|---|---|---|
 | Tracker gate (`accept/2`) | 0.25 | 0.840 | 0.661 | **0.740** |
 | "Accepted" in the CSV log | 0.50 | 0.919 | 0.492 | 0.641 |
-| Best F1 (for reference) | 0.18 | 0.757 | 0.724 | 0.740 |
+| Best-F1 threshold (for reference) | 0.18 | 0.757 | 0.724 | 0.740 |
 
 ### Tracking state over time (Webots loft, six pedestrians)
 
@@ -106,7 +106,7 @@ The tracker runs with exactly the settings of `PersonTracker.run()` on Diana's 4
 | Tracked time held by IDs lasting > 2 s / > 5 s | **94 %** / 75 % |
 | Longest single ID | 24 s |
 | Detections per frame, mean (conf ≥ 0.25 / ≥ 0.50) | 4.10 / 2.93 |
-| Processing time, median (MPS, 640 px) | 9.6 ms (104 FPS) |
+| Processing time, median over the clip (MPS, 640 px) | 9.6 ms (104 FPS; the stricter GPU-synchronised benchmark below gives 10.6 ms) |
 
 A person keeps their track ID for as long as the camera sees them. When they walk out of view or behind an obstacle and come back, the tracker starts a new ID, which is how any tracker without appearance re-identification behaves. So the right reading of the lifetime raster is long bars while people are visible, and that is what it shows: the short slivers are brief flickers around the confidence gate and hold only 6 % of the tracked time.
 
@@ -164,7 +164,7 @@ All eight configurations land within a few IDs and a few tenths of a second of e
 | Person tracking, 640 px | 24.4 ms | 10.6 ms |
 | Person tracking, 640 px, fp16 | n/a | 10.6 ms |
 | Face detector, per person crop | 27.1 ms | 10.2 ms (p90 103 ms) |
-| Pipeline, 3 people, face every 5th frame | **24.6 FPS** | 59.9 FPS |
+| Pipeline, 3 people, face every 5th frame | 24.6 FPS | **59.9 FPS** |
 
 ## Engineering conclusions
 
